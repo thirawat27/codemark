@@ -1,0 +1,13 @@
+[package]
+name = "codemark"
+version = "0.1.0"
+description = "QR codes and barcodes as plain BASIC statements: QR (versions 1 to 40, levels L M Q H), EAN-13, EAN-8, UPC-A and Code 128, drawn on screen, as text, or saved as PNG and SVG"
+license = "MIT"
+repository = "https://github.com/thirawat27/codemark"
+homepage = "https://github.com/thirawat27/codemark"
+keywords = ["qr-code", "barcode", "ean13", "code128", "png"]
+qbnex = ">=2.3.2"
+abi = 1
+
+[modules]
+codemark = "bas/codemark.bas"
