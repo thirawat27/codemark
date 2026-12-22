@@ -13,11 +13,11 @@ the module's own and may change.
 | `QrMake(text$, [level$])` | makes the code: -1, or 0 when the text is too long or the level is wrong (`CodeError` says which) |
 | `QrSize` | modules on a side of the code made last, without the border: 21 to 177; 0 before `QrMake` |
 | `QrDark(x, y)` | -1 when the module at column `x`, row `y` (from 0) is dark; 0 outside the code |
-| `QrVersion` | 1 to 40 |
+| `QrVersion` | 1 to 40; 0 when the last `QrMake` made no code |
 | `QrMask` | 0 to 7, the mask with the lowest penalty |
 | `QrText(text$, [level$], [style$], [border])` | lines of text, each ending in `CHR$(10)`. `"blocks"`: two rows a line with `█ ▀ ▄`, light modules drawn (a dark console); `"invert"`: dark modules drawn; `"ascii"`: `##` and two spaces a module. `border` default 4 |
 | `QrDraw text$, x, y, [scale], [border], [level$], [ink~&], [paper~&]` | on the current image (`_DEST`); default scale 4, black on white |
-| `QrSavePng file$, text$, [scale], [border], [level$]` | an 8-bit grey PNG; default scale 8 |
+| `QrSavePng file$, text$, [scale], [border], [level$]` | a black and white PNG; default scale 8 |
 | `QrSaveSvg file$, text$, [scale], [border], [level$]` | an SVG with one path; default scale 8 |
 
 Every statement that takes `text$` makes the code again, so after it `QrSize`, `QrDark`,
@@ -48,9 +48,9 @@ zone. Draw and save statements add a light margin of `border` modules (default 1
 | `Ean13Bars(digits$)` | 95 modules; 12 digits (the check digit is added) or 13 (it is checked) |
 | `Ean8Bars(digits$)` | 67 modules; 7 or 8 digits |
 | `UpcaBars(digits$)` | 95 modules; 11 or 12 digits |
-| `Code128Bars(text$)` | characters 32 to 126. Set C (two digits a symbol) for 4 or more digits at the start or end, 6 or more between, or a text of digits only; set B for the rest. With the check symbol and the stop (13 modules) |
+| `Code128Bars(text$)` | characters 32 to 126. Set C (two digits a symbol) for 4 or more digits at the start or end, 6 or more between, or a text of digits only; set B for the rest. With the check symbol and the stop (13 modules). Up to about 290 symbols |
 | `BarDraw bars$, x, y, [moduleWidth], [height], [border], [ink~&], [paper~&]` | default 2 pixels a module, 60 high |
-| `BarSavePng file$, bars$, [moduleWidth], [height], [border]` | an 8-bit grey PNG |
+| `BarSavePng file$, bars$, [moduleWidth], [height], [border]` | a black and white PNG |
 | `BarSaveSvg file$, bars$, [moduleWidth], [height], [border]` | an SVG with one path |
 
 A wrong code gives `""`; `BarDraw` and the save statements do nothing with `""`.
@@ -63,6 +63,6 @@ A wrong code gives `""`; `BarDraw` and the save statements do nothing with `""`.
 
 ## Files
 
-PNG files are greyscale, 8 bits, written with stored (uncompressed) deflate blocks, so they are
-larger than a compressed PNG of the same picture but read everywhere. A file of the same name is
+PNG files are greyscale, 1 bit a pixel, written with stored (uncompressed) deflate blocks, so they are
+larger than a compressed PNG of the same picture but need no compressor. A file of the same name is
 replaced.

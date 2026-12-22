@@ -94,14 +94,15 @@ FUNCTION QrDark% (x AS LONG, y AS LONG)
     IF cmgQ(y, x) THEN QrDark% = -1
 END FUNCTION
 
-' The version (1 to 40) of the QR code QrMake made.
+' The version (1 to 40) of the QR code QrMake made; 0 when it made none.
 FUNCTION QrVersion%
-    QrVersion% = cmgVersion
+    IF cmgReady THEN QrVersion% = cmgVersion ELSE QrVersion% = 0
 END FUNCTION
 
-' The mask (0 to 7) QrMake chose: the one with the lowest penalty.
+' The mask (0 to 7) QrMake chose: the one with the lowest penalty (0 when it
+' made no code).
 FUNCTION QrMask%
-    QrMask% = cmgMask
+    IF cmgReady THEN QrMask% = cmgMask ELSE QrMask% = 0
 END FUNCTION
 
 ' Why the last QrMake, Ean13Bars ... failed; "" when it did not.
@@ -168,20 +169,21 @@ SUB QrDraw (text AS STRING, x AS LONG, y AS LONG, OPTIONAL scale AS LONG = 4, OP
     NEXT
 END SUB
 
-' Saves the QR code of text as a PNG picture (black on white, grey levels):
+' Saves the QR code of text as a PNG picture (black on white):
 ' scale pixels for a module and a border of border modules (4 is what readers
 ' expect). A text that does not fit makes no file (see CodeError).
 SUB QrSavePng (file AS STRING, text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
-    DIM w AS LONG, px AS STRING, rowBytes AS STRING, x AS LONG, y AS LONG, k AS LONG
+    DIM w AS LONG, px AS STRING, rowBytes AS STRING, x AS LONG, y AS LONG, k AS LONG, sc AS LONG
     IF NOT QrMake(text, level) THEN EXIT SUB
-    IF scale < 1 THEN scale = 1
-    w = (cmgSize + border * 2) * scale
+    sc = scale: IF sc < 1 THEN sc = 1
+    w = (cmgSize + border * 2) * sc
     FOR y = 0 TO cmgSize + border * 2 - 1
-        rowBytes = CHR$(0) ' filter: none
+        rowBytes = ""
         FOR x = 0 TO cmgSize + border * 2 - 1
-            IF QrDark(x - border, y - border) THEN rowBytes = rowBytes + STRING$(scale, 0) ELSE rowBytes = rowBytes + STRING$(scale, 255)
+            IF QrDark(x - border, y - border) THEN rowBytes = rowBytes + STRING$(sc, "0") ELSE rowBytes = rowBytes + STRING$(sc, "1")
         NEXT
-        FOR k = 1 TO scale
+        rowBytes = cmPngRow$(rowBytes)
+        FOR k = 1 TO sc
             px = px + rowBytes
         NEXT
     NEXT
@@ -307,7 +309,7 @@ FUNCTION Code128Bars$ (text AS STRING)
             run1 = run1 + 1
         LOOP
         ' set C pays when the run is long enough: 4 at the start or end, 6 between
-        IF run1 >= 2 AND ((cur = 0 AND (run1 >= 4 OR run1 = n)) OR (run1 >= 4 AND i + run1 > n) OR run1 >= 6 OR (cur = 2 AND run1 >= 2)) THEN
+        IF run1 >= 2 AND ((cur = 0 AND (run1 >= 4 OR run1 = n)) OR (run1 >= 4 AND i + run1 > n) OR run1 >= 6) THEN
             IF run1 MOD 2 = 1 AND cur <> 2 THEN
                 ' an odd run: one digit in set B first
                 IF cur = 0 THEN vals(nv) = 104: nv = nv + 1: cur = 1
@@ -317,6 +319,7 @@ FUNCTION Code128Bars$ (text AS STRING)
             IF cur = 1 THEN vals(nv) = 99: nv = nv + 1
             cur = 2
             FOR k = 1 TO run1 \ 2
+                IF nv > 290 THEN EXIT FOR
                 vals(nv) = VAL(MID$(text, i, 2)): nv = nv + 1: i = i + 2
             NEXT
         ELSE
@@ -352,16 +355,16 @@ END SUB
 
 ' Saves bars as a PNG picture, black on white.
 SUB BarSavePng (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
-    DIM rowBytes AS STRING, px AS STRING, i AS LONG, w AS LONG
+    DIM rowBytes AS STRING, px AS STRING, i AS LONG, w AS LONG, mw AS LONG
     IF bars = "" THEN EXIT SUB
-    IF moduleWidth < 1 THEN moduleWidth = 1
-    rowBytes = STRING$(border * moduleWidth, 255)
+    mw = moduleWidth: IF mw < 1 THEN mw = 1
+    rowBytes = STRING$(border * mw, "1")
     FOR i = 1 TO LEN(bars)
-        IF MID$(bars, i, 1) = "1" THEN rowBytes = rowBytes + STRING$(moduleWidth, 0) ELSE rowBytes = rowBytes + STRING$(moduleWidth, 255)
+        IF MID$(bars, i, 1) = "1" THEN rowBytes = rowBytes + STRING$(mw, "0") ELSE rowBytes = rowBytes + STRING$(mw, "1")
     NEXT
-    rowBytes = rowBytes + STRING$(border * moduleWidth, 255)
+    rowBytes = rowBytes + STRING$(border * mw, "1")
     w = LEN(rowBytes)
-    rowBytes = CHR$(0) + rowBytes
+    rowBytes = cmPngRow$(rowBytes)
     FOR i = 1 TO height
         px = px + rowBytes
     NEXT
@@ -878,7 +881,18 @@ SUB cmWriteFile (file AS STRING, text AS STRING)
     CLOSE #f
 END SUB
 
-' A PNG of w x h grey pixels; rows already start with their filter byte.
+' A row of a PNG from its pixels (1 white, 0 black): filter none, 8 pixels in
+' a byte.
+FUNCTION cmPngRow$ (pixels AS STRING)
+    DIM r AS STRING, i AS LONG
+    r = CHR$(0)
+    FOR i = 1 TO LEN(pixels) STEP 8
+        r = r + CHR$(VAL("&B" + LEFT$(MID$(pixels, i, 8) + "0000000", 8)))
+    NEXT
+    cmPngRow$ = r
+END FUNCTION
+
+' A PNG of w x h black and white pixels; rows are made by cmPngRow.
 SUB cmWritePng (file AS STRING, w AS LONG, h AS LONG, rows AS STRING)
     DIM z AS STRING, p AS LONG, n AS LONG, a AS _UNSIGNED LONG, b AS _UNSIGNED LONG, i AS LONG, s AS STRING
     ' zlib with stored blocks
@@ -898,7 +912,7 @@ SUB cmWritePng (file AS STRING, w AS LONG, h AS LONG, rows AS STRING)
     NEXT
     z = z + cmBe32$(b * 65536 + a)
     s = CHR$(137) + "PNG" + CHR$(13) + CHR$(10) + CHR$(26) + CHR$(10)
-    s = s + cmChunk$("IHDR", cmBe32$(w) + cmBe32$(h) + CHR$(8) + CHR$(0) + CHR$(0) + CHR$(0) + CHR$(0))
+    s = s + cmChunk$("IHDR", cmBe32$(w) + cmBe32$(h) + CHR$(1) + CHR$(0) + CHR$(0) + CHR$(0) + CHR$(0))
     s = s + cmChunk$("IDAT", z)
     s = s + cmChunk$("IEND", "")
     cmWriteFile file, s

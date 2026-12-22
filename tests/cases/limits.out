@@ -1,0 +1,6 @@
+Code 128: 100  585  560  3115  600  0 the text is too long 700  0 the text is too long 5000  0 the text is too long
+made 21  1 
+ 0  0  0  0  the text is too long for a QR code at level L
+scale 0 moduleWidth-3 
+picture 69  69 wrong pixels 0 
+bars 8  3  00101100
