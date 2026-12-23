@@ -117,13 +117,14 @@ END FUNCTION
 ' light background. A border of 4 modules is around it.
 FUNCTION QrText$ (text AS STRING, OPTIONAL level AS STRING = "M", OPTIONAL style AS STRING = "blocks", OPTIONAL border AS LONG = 4)
     DIM r AS STRING, x AS LONG, y AS LONG, top AS LONG, bottom AS LONG, st AS STRING, lightOn AS LONG
-    DIM full AS STRING, upper AS STRING, lower AS STRING
+    DIM full AS STRING, upper AS STRING, lower AS STRING, bo AS LONG
     QrText$ = ""
     IF NOT QrMake(text, level) THEN EXIT FUNCTION
+    bo = cmLeast(border, 0)
     st = LCASE$(style)
     IF st = "ascii" THEN
-        FOR y = -border TO cmgSize + border - 1
-            FOR x = -border TO cmgSize + border - 1
+        FOR y = -bo TO cmgSize + bo - 1
+            FOR x = -bo TO cmgSize + bo - 1
                 IF QrDark(x, y) THEN r = r + "##" ELSE r = r + "  "
             NEXT
             r = r + CHR$(10)
@@ -134,10 +135,10 @@ FUNCTION QrText$ (text AS STRING, OPTIONAL level AS STRING = "M", OPTIONAL style
     full = CHR$(&HE2) + CHR$(&H96) + CHR$(&H88)
     upper = CHR$(&HE2) + CHR$(&H96) + CHR$(&H80)
     lower = CHR$(&HE2) + CHR$(&H96) + CHR$(&H84)
-    FOR y = -border TO cmgSize + border - 1 STEP 2
-        FOR x = -border TO cmgSize + border - 1
+    FOR y = -bo TO cmgSize + bo - 1 STEP 2
+        FOR x = -bo TO cmgSize + bo - 1
             top = QrDark(x, y): bottom = QrDark(x, y + 1)
-            IF y + 1 > cmgSize + border - 1 THEN bottom = lightOn ' past the last row: left as the console is
+            IF y + 1 > cmgSize + bo - 1 THEN bottom = lightOn ' past the last row: left as the console is
             IF lightOn THEN top = NOT top: bottom = NOT bottom
             IF top AND bottom THEN
                 r = r + full
@@ -158,13 +159,14 @@ END FUNCTION
 ' for a module, a light border of border modules. ink and paper are the colours
 ' (black and white in a 32-bit image).
 SUB QrDraw (text AS STRING, x AS LONG, y AS LONG, OPTIONAL scale AS LONG = 4, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M", OPTIONAL ink AS _UNSIGNED LONG = &HFF000000~&, OPTIONAL paper AS _UNSIGNED LONG = &HFFFFFFFF~&)
-    DIM i AS LONG, j AS LONG, side AS LONG
+    DIM i AS LONG, j AS LONG, side AS LONG, sc AS LONG, bo AS LONG
     IF NOT QrMake(text, level) THEN EXIT SUB
-    side = (cmgSize + border * 2) * scale
+    sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
+    side = (cmgSize + bo * 2) * sc
     LINE (x, y)-(x + side - 1, y + side - 1), paper, BF
     FOR j = 0 TO cmgSize - 1
         FOR i = 0 TO cmgSize - 1
-            IF cmgQ(j, i) THEN LINE (x + (i + border) * scale, y + (j + border) * scale)-STEP(scale - 1, scale - 1), ink, BF
+            IF cmgQ(j, i) THEN LINE (x + (i + bo) * sc, y + (j + bo) * sc)-STEP(sc - 1, sc - 1), ink, BF
         NEXT
     NEXT
 END SUB
@@ -173,31 +175,48 @@ END SUB
 ' scale pixels for a module and a border of border modules (4 is what readers
 ' expect). A text that does not fit makes no file (see CodeError).
 SUB QrSavePng (file AS STRING, text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
-    DIM w AS LONG, px AS STRING, rowBytes AS STRING, x AS LONG, y AS LONG, k AS LONG, sc AS LONG
-    IF NOT QrMake(text, level) THEN EXIT SUB
-    sc = scale: IF sc < 1 THEN sc = 1
-    w = (cmgSize + border * 2) * sc
-    FOR y = 0 TO cmgSize + border * 2 - 1
+    DIM s AS STRING
+    s = QrPng$(text, scale, border, level)
+    IF s <> "" THEN cmWriteFile file, s
+END SUB
+
+' Saves the QR code of text as an SVG picture: scale is the size of a module
+' in the picture's units.
+SUB QrSaveSvg (file AS STRING, text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
+    DIM s AS STRING
+    s = QrSvg$(text, scale, border, level)
+    IF s <> "" THEN cmWriteFile file, s
+END SUB
+
+' The bytes of the PNG that QrSavePng saves, without a file: to send a code to a
+' browser or to keep it in a database. "" when the text does not fit.
+FUNCTION QrPng$ (text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
+    DIM w AS LONG, px AS STRING, rowBytes AS STRING, x AS LONG, y AS LONG, k AS LONG, sc AS LONG, bo AS LONG
+    IF NOT QrMake(text, level) THEN EXIT FUNCTION
+    sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
+    w = (cmgSize + bo * 2) * sc
+    FOR y = 0 TO cmgSize + bo * 2 - 1
         rowBytes = ""
-        FOR x = 0 TO cmgSize + border * 2 - 1
-            IF QrDark(x - border, y - border) THEN rowBytes = rowBytes + STRING$(sc, "0") ELSE rowBytes = rowBytes + STRING$(sc, "1")
+        FOR x = 0 TO cmgSize + bo * 2 - 1
+            IF QrDark(x - bo, y - bo) THEN rowBytes = rowBytes + STRING$(sc, "0") ELSE rowBytes = rowBytes + STRING$(sc, "1")
         NEXT
         rowBytes = cmPngRow$(rowBytes)
         FOR k = 1 TO sc
             px = px + rowBytes
         NEXT
     NEXT
-    cmWritePng file, w, w, px
-END SUB
+    QrPng$ = cmPng$(w, w, px)
+END FUNCTION
 
-' Saves the QR code of text as an SVG picture: scale is the size of a module
-' in the picture's units.
-SUB QrSaveSvg (file AS STRING, text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
-    DIM s AS STRING, x AS LONG, y AS LONG, run1 AS LONG, side AS LONG, q AS STRING
-    IF NOT QrMake(text, level) THEN EXIT SUB
+' The text of the SVG that QrSaveSvg saves. It can stand in the HTML of a page as
+' it is. "" when the text does not fit.
+FUNCTION QrSvg$ (text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
+    DIM s AS STRING, x AS LONG, y AS LONG, run1 AS LONG, side AS LONG, q AS STRING, sc AS LONG, bo AS LONG
+    IF NOT QrMake(text, level) THEN EXIT FUNCTION
+    sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
     q = CHR$(34)
-    side = cmgSize + border * 2
-    s = cmSvgHead$(side * scale, side * scale, side, side)
+    side = cmgSize + bo * 2
+    s = cmSvgHead$(side * sc, side * sc, side, side)
     s = s + "<path d=" + q
     FOR y = 0 TO cmgSize - 1
         x = 0
@@ -208,15 +227,15 @@ SUB QrSaveSvg (file AS STRING, text AS STRING, OPTIONAL scale AS LONG = 8, OPTIO
                     IF cmgQ(y, x) = 0 THEN EXIT DO
                     x = x + 1
                 LOOP
-                s = s + "M" + cmN$(run1 + border) + " " + cmN$(y + border) + "h" + cmN$(x - run1) + "v1h-" + cmN$(x - run1) + "z"
+                s = s + "M" + cmN$(run1 + bo) + " " + cmN$(y + bo) + "h" + cmN$(x - run1) + "v1h-" + cmN$(x - run1) + "z"
             ELSE
                 x = x + 1
             END IF
         LOOP
     NEXT
     s = s + q + " fill=" + q + "#000" + q + "/></svg>" + CHR$(10)
-    cmWriteFile file, s
-END SUB
+    QrSvg$ = s
+END FUNCTION
 
 '-------------------------------------------------------------------------------
 ' Barcodes
@@ -345,39 +364,41 @@ END FUNCTION
 ' current image at x, y: moduleWidth pixels for a module, height pixels high,
 ' with a light quiet zone of border modules on both sides.
 SUB BarDraw (bars AS STRING, x AS LONG, y AS LONG, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10, OPTIONAL ink AS _UNSIGNED LONG = &HFF000000~&, OPTIONAL paper AS _UNSIGNED LONG = &HFFFFFFFF~&)
-    DIM i AS LONG
+    DIM i AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
     IF bars = "" THEN EXIT SUB
-    LINE (x, y)-(x + (LEN(bars) + border * 2) * moduleWidth - 1, y + height - 1), paper, BF
+    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
+    LINE (x, y)-(x + (LEN(bars) + bo * 2) * mw - 1, y + ht - 1), paper, BF
     FOR i = 1 TO LEN(bars)
-        IF MID$(bars, i, 1) = "1" THEN LINE (x + (i - 1 + border) * moduleWidth, y)-STEP(moduleWidth - 1, height - 1), ink, BF
+        IF MID$(bars, i, 1) = "1" THEN LINE (x + (i - 1 + bo) * mw, y)-STEP(mw - 1, ht - 1), ink, BF
     NEXT
 END SUB
 
 ' Saves bars as a PNG picture, black on white.
 SUB BarSavePng (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
-    DIM rowBytes AS STRING, px AS STRING, i AS LONG, w AS LONG, mw AS LONG
+    DIM rowBytes AS STRING, px AS STRING, i AS LONG, w AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
     IF bars = "" THEN EXIT SUB
-    mw = moduleWidth: IF mw < 1 THEN mw = 1
-    rowBytes = STRING$(border * mw, "1")
+    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
+    rowBytes = STRING$(bo * mw, "1")
     FOR i = 1 TO LEN(bars)
         IF MID$(bars, i, 1) = "1" THEN rowBytes = rowBytes + STRING$(mw, "0") ELSE rowBytes = rowBytes + STRING$(mw, "1")
     NEXT
-    rowBytes = rowBytes + STRING$(border * mw, "1")
+    rowBytes = rowBytes + STRING$(bo * mw, "1")
     w = LEN(rowBytes)
     rowBytes = cmPngRow$(rowBytes)
-    FOR i = 1 TO height
+    FOR i = 1 TO ht
         px = px + rowBytes
     NEXT
-    cmWritePng file, w, height, px
+    cmWriteFile file, cmPng$(w, ht, px)
 END SUB
 
 ' Saves bars as an SVG picture: moduleWidth and height in the picture's units.
 SUB BarSaveSvg (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
-    DIM s AS STRING, i AS LONG, j AS LONG, q AS STRING, total AS LONG
+    DIM s AS STRING, i AS LONG, j AS LONG, q AS STRING, total AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
     IF bars = "" THEN EXIT SUB
+    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
     q = CHR$(34)
-    total = LEN(bars) + border * 2
-    s = cmSvgHead$(total * moduleWidth, height, total, height / moduleWidth)
+    total = LEN(bars) + bo * 2
+    s = cmSvgHead$(total * mw, ht, total, ht / mw)
     s = s + "<path d=" + q
     i = 1
     DO WHILE i <= LEN(bars)
@@ -387,7 +408,7 @@ SUB BarSaveSvg (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2
                 IF MID$(bars, j, 1) <> "1" THEN EXIT DO
                 j = j + 1
             LOOP
-            s = s + "M" + cmN$(i - 1 + border) + " 0h" + cmN$(j - i) + "v" + cmN$(height / moduleWidth) + "h-" + cmN$(j - i) + "z"
+            s = s + "M" + cmN$(i - 1 + bo) + " 0h" + cmN$(j - i) + "v" + cmN$(ht / mw) + "h-" + cmN$(j - i) + "z"
             i = j
         ELSE
             i = i + 1
@@ -761,15 +782,26 @@ END SUB
 
 ' The penalty of the symbol as it is (rules N1 to N4 of the standard).
 FUNCTION cmPenalty&
-    DIM p AS LONG, x AS LONG, y AS LONG, n AS LONG, dark AS LONG, k AS LONG, total AS LONG, rowS AS STRING, colS AS STRING
-    FOR y = 0 TO cmgSize - 1
-        rowS = "": colS = ""
-        FOR x = 0 TO cmgSize - 1
-            rowS = rowS + CHR$(48 + cmgQ(y, x))
-            colS = colS + CHR$(48 + cmgQ(x, y))
-            dark = dark + cmgQ(y, x)
+    DIM p AS LONG, x AS LONG, y AS LONG, n AS LONG, dark AS LONG, k AS LONG, total AS LONG
+    DIM side AS LONG, bit1 AS LONG, last AS LONG, run1 AS LONG, seen AS LONG
+    ' N1 (runs of 5 or more) and N3 (finder-like patterns) of every row and column
+    FOR side = 0 TO 1
+        FOR y = 0 TO cmgSize - 1
+            last = -1: run1 = 0: seen = 0
+            FOR x = 0 TO cmgSize - 1
+                IF side THEN bit1 = cmgQ(x, y) ELSE bit1 = cmgQ(y, x): dark = dark + bit1
+                IF bit1 = last THEN
+                    run1 = run1 + 1
+                ELSE
+                    IF run1 >= 5 THEN p = p + run1 - 2
+                    run1 = 1: last = bit1
+                END IF
+                ' the last 11 modules: 1011101 with 0000 after or before it
+                seen = ((seen * 2) AND 2047) + bit1
+                IF x >= 10 THEN IF seen = 1488 OR seen = 93 THEN p = p + 40
+            NEXT
+            IF run1 >= 5 THEN p = p + run1 - 2
         NEXT
-        p = p + cmRunPenalty(rowS) + cmRunPenalty(colS)
     NEXT
     FOR y = 0 TO cmgSize - 2
         FOR x = 0 TO cmgSize - 2
@@ -780,30 +812,6 @@ FUNCTION cmPenalty&
     total = cmgSize * cmgSize
     k = INT(ABS(dark * 100 / total - 50) / 5)
     cmPenalty& = p + k * 10
-END FUNCTION
-
-' N1 (runs of 5 or more) and N3 (finder-like patterns) of one line.
-FUNCTION cmRunPenalty& (s AS STRING)
-    DIM p AS LONG, i AS LONG, run1 AS LONG, k AS LONG
-    run1 = 1
-    FOR i = 2 TO LEN(s) + 1
-        IF i <= LEN(s) THEN
-            IF MID$(s, i, 1) = MID$(s, i - 1, 1) THEN run1 = run1 + 1: _CONTINUE
-        END IF
-        IF run1 >= 5 THEN p = p + 3 + run1 - 5
-        run1 = 1
-    NEXT
-    k = 1
-    DO
-        k = INSTR(k, s, "1011101")
-        IF k = 0 THEN EXIT DO
-        IF MID$(s, k + 7, 4) = "0000" AND k + 10 <= LEN(s) THEN p = p + 40
-        IF k > 4 THEN
-            IF MID$(s, k - 4, 4) = "0000" THEN p = p + 40
-        END IF
-        k = k + 1
-    LOOP
-    cmRunPenalty& = p
 END FUNCTION
 
 '-------------------------------------------------------------------------------
@@ -860,6 +868,12 @@ END FUNCTION
 ' The module's own: files
 '-------------------------------------------------------------------------------
 
+' A size as it is used: a scale, module width or height below 1 counts as 1, a border below 0
+' as 0.
+FUNCTION cmLeast& (v AS LONG, least AS LONG)
+    IF v < least THEN cmLeast& = least ELSE cmLeast& = v
+END FUNCTION
+
 FUNCTION cmN$ (n AS DOUBLE)
     cmN$ = LTRIM$(STR$(n))
 END FUNCTION
@@ -893,30 +907,13 @@ FUNCTION cmPngRow$ (pixels AS STRING)
 END FUNCTION
 
 ' A PNG of w x h black and white pixels; rows are made by cmPngRow.
-SUB cmWritePng (file AS STRING, w AS LONG, h AS LONG, rows AS STRING)
-    DIM z AS STRING, p AS LONG, n AS LONG, a AS _UNSIGNED LONG, b AS _UNSIGNED LONG, i AS LONG, s AS STRING
-    ' zlib with stored blocks
-    z = CHR$(&H78) + CHR$(1)
-    p = 1
-    DO
-        n = LEN(rows) - p + 1: IF n > 65535 THEN n = 65535
-        IF p + n > LEN(rows) THEN z = z + CHR$(1) ELSE z = z + CHR$(0)
-        z = z + CHR$(n AND 255) + CHR$(n \ 256) + CHR$((65535 - n) AND 255) + CHR$((65535 - n) \ 256)
-        z = z + MID$(rows, p, n)
-        p = p + n
-    LOOP WHILE p <= LEN(rows)
-    a = 1: b = 0
-    FOR i = 1 TO LEN(rows)
-        a = (a + ASC(rows, i)) MOD 65521
-        b = (b + a) MOD 65521
-    NEXT
-    z = z + cmBe32$(b * 65536 + a)
+FUNCTION cmPng$ (w AS LONG, h AS LONG, rows AS STRING)
+    DIM s AS STRING
     s = CHR$(137) + "PNG" + CHR$(13) + CHR$(10) + CHR$(26) + CHR$(10)
     s = s + cmChunk$("IHDR", cmBe32$(w) + cmBe32$(h) + CHR$(1) + CHR$(0) + CHR$(0) + CHR$(0) + CHR$(0))
-    s = s + cmChunk$("IDAT", z)
-    s = s + cmChunk$("IEND", "")
-    cmWriteFile file, s
-END SUB
+    s = s + cmChunk$("IDAT", _DEFLATE$(rows))
+    cmPng$ = s + cmChunk$("IEND", "")
+END FUNCTION
 
 FUNCTION cmChunk$ (kind AS STRING, content AS STRING)
     cmChunk$ = cmBe32$(LEN(content)) + kind + content + cmBe32$(cmCrc32~&(kind + content))

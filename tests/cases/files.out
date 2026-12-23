@@ -1,7 +1,11 @@
-cm_qr.png 590  89504E470D0A1A0A0000000D494844520000003A0000003A 713778 
+cm_qr.png 522  89504E470D0A1A0A0000000D494844520000003A0000003A 324916 
 cm_qr.svg 1621  3C73766720786D6C6E733D22687474703A2F2F7777772E77 596870 
 <svg xmlns="http://www.w3.org/2000/svg" width="250" height="250" viewBox="0 0 25 25" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="M2 2h7v1h-7zM10 2h1v1h-1zM12 2h3v1h-3zM16 2h7v1h-7zM2 3h1v1h-1zM8 3h1v1h-1zM10 3h2v1h-2zM14 3h1v1h-1zM16 3h1v1h-1zM22 3h1v1h-1zM2 4h1v1h-1zM4 4h3v1h-3zM8 4h1v1h-1zM10 4h3v1h-3zM16 4h1v1h-1zM18 4h3v1h-3zM22 4h1v1h-1zM2 5h1v1h-1zM4 5h3v1h-3zM8 5h1v1h-1zM11 5h4v1h-4zM16 5h1v1h-1zM18 5h3v1h-3zM22 5h1v1h-1zM2 6h1v1h-1zM4 6h3v1h-3zM8 6h1v1h-1zM10 6h3v1h-3zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h3v1h-3zM22 6h1v1h-1zM2 7h1v1h-1zM8 7h1v1h-1zM13 7h2v1h-2zM16 7h1v1h-1zM22 7h1v1h-1zM2 8h7v1h-7zM10 8h1v1h-1zM12 8h1v1h-1zM14 8h1v1h-1zM16 8h7v1h-7zM13 9h2v1h-2zM2 10h1v1h-1zM5 10h8v1h-8zM14 10h2v1h-2zM18 10h1v1h-1zM20 10h3v1h-3zM2 11h1v1h-1zM6 11h1v1h-1zM10 11h2v1h-2zM14 11h1v1h-1zM19 11h1v1h-1zM4 12h9v1h-9zM15 12h1v1h-1zM21 12h2v1h-2zM4 13h4v1h-4zM11 13h1v1h-1zM13 13h1v1h-1zM20 13h3v1h-3zM3 14h1v1h-1zM5 14h1v1h-1zM8 14h1v1h-1zM12 14h1v1h-1zM15 14h5v1h-5zM21 14h2v1h-2zM10 15h2v1h-2zM13 15h2v1h-2zM17 15h5v1h-5zM2 16h7v1h-7zM10 16h1v1h-1zM14 16h3v1h-3zM18 16h1v1h-1zM20 16h1v1h-1zM2 17h1v1h-1zM8 17h1v1h-1zM10 17h2v1h-2zM13 17h3v1h-3zM17 17h4v1h-4zM22 17h1v1h-1zM2 18h1v1h-1zM4 18h3v1h-3zM8 18h1v1h-1zM10 18h2v1h-2zM13 18h2v1h-2zM16 18h2v1h-2zM19 18h1v1h-1zM2 19h1v1h-1zM4 19h3v1h-3zM8 19h1v1h-1zM10 19h1v1h-1zM12 19h3v1h-3zM20 19h1v1h-1zM2 20h1v1h-1zM4 20h3v1h-3zM8 20h1v1h-1zM11 20h2v1h-2zM16 20h1v1h-1zM18 20h1v1h-1zM20 20h3v1h-3zM2 21h1v1h-1zM8 21h1v1h-1zM11 21h2v1h-2zM15 21h3v1h-3zM19 21h4v1h-4zM2 22h7v1h-7zM10 22h1v1h-1zM13 22h1v1h-1z" fill="#000"/></svg>
-cm_bar.png 288  89504E470D0A1A0A0000000D494844520000004D00000014 269744 
+cm_bar.png 220  89504E470D0A1A0A0000000D494844520000004D00000014 391160 
 cm_bar.svg 496  3C73766720786D6C6E733D22687474703A2F2F7777772E77 175248 
 <svg xmlns="http://www.w3.org/2000/svg" width="154" height="40" viewBox="0 0 77 20" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="M5 0h1v20h-1zM7 0h1v20h-1zM11 0h1v20h-1zM13 0h2v20h-2zM16 0h1v20h-1zM18 0h4v20h-4zM23 0h4v20h-4zM28 0h1v20h-1zM30 0h2v20h-2zM33 0h3v20h-3zM37 0h1v20h-1zM39 0h1v20h-1zM41 0h1v20h-1zM44 0h3v20h-3zM48 0h3v20h-3zM53 0h1v20h-1zM55 0h1v20h-1zM59 0h1v20h-1zM62 0h1v20h-1zM64 0h3v20h-3zM69 0h1v20h-1zM71 0h1v20h-1z" fill="#000"/></svg>
  0  the text is too long for a QR code at level H
+png:-1  svg:-1 
+default:-1 -1 -1 
+too long: [] the text is too long for a QR code at level H
+no such level: [] the level is L, M, Q or H

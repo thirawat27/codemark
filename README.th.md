@@ -40,6 +40,7 @@ qbit install ./codemark        # หรือจากสำเนาของ r
 QrSavePng "pay.png", payload$                 ' 8 พิกเซลต่อหนึ่งช่อง ขอบ 4 ช่อง
 QrSavePng "pay.png", payload$, 10, 4, "H"     ' ขนาด ขอบ ระดับ
 QrSaveSvg "pay.svg", payload$                 ' คมชัดทุกขนาด เหมาะกับงานพิมพ์
+png$ = QrPng(payload$)                        ' แบบเดียวกันแต่ไม่ต้องมีไฟล์ มี QrSvg ด้วย
 QrDraw payload$, x, y, 4                      ' วาดบนจอหรือภาพใดก็ได้ (_DEST)
 PRINT QrText(payload$)                        ' แสดงในคอนโซล
 ```

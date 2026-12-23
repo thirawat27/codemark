@@ -41,6 +41,7 @@ qbit install ./codemark        # or from a copy of this repository
 QrSavePng "pay.png", payload$                 ' 8 pixels a module, a border of 4
 QrSavePng "pay.png", payload$, 10, 4, "H"     ' scale, border, level
 QrSaveSvg "pay.svg", payload$                 ' sharp at any size, for print
+png$ = QrPng(payload$)                        ' the same without a file; also QrSvg
 QrDraw payload$, x, y, 4                      ' on the screen or any image (_DEST)
 PRINT QrText(payload$)                        ' in a console
 ```

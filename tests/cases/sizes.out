@@ -1,0 +1,14 @@
+QrSavePng same-1   21 x 21 
+QrSavePng same-1   25 x 25 
+QrSaveSvg same-1  width="21" height="21" viewBox="0 0 21 21"
+QrSaveSvg same-1  width="25" height="25" viewBox="0 0 25 25"
+QrDraw same-1  pixels 441 
+QrDraw same-1  pixels 625 
+QrText -1 -1  903 
+BarSavePng same-1   4 x 1 
+BarSavePng same-1   20 x 1 
+BarSaveSvg same-1  width="4" height="1" viewBox="0 0 4 1"
+BarSaveSvg same-1  width="10" height="20" viewBox="0 0 10 20"
+BarDraw same-1  pixels 4 
+BarDraw same-1  pixels 200 
+variables 0 -3 

@@ -3,6 +3,9 @@
 Every statement and function of codemark. `[...]` may be left out. Names that start with `cm` are
 the module's own and may change.
 
+Sizes out of range are the same in every statement and function: a `scale`, `moduleWidth` or
+`height` below 1 counts as 1, a `border` below 0 as 0.
+
 ## QR codes
 
 `level$` is `"L"`, `"M"` (default), `"Q"` or `"H"`. `scale` is pixels (PNG, screen) or units
@@ -19,6 +22,8 @@ the module's own and may change.
 | `QrDraw text$, x, y, [scale], [border], [level$], [ink~&], [paper~&]` | on the current image (`_DEST`); default scale 4, black on white |
 | `QrSavePng file$, text$, [scale], [border], [level$]` | a black and white PNG; default scale 8 |
 | `QrSaveSvg file$, text$, [scale], [border], [level$]` | an SVG with one path; default scale 8 |
+| `QrPng(text$, [scale], [border], [level$])` | the PNG that `QrSavePng` writes, as a string: for a web page, a mail or a bot. `""` when no code can be made |
+| `QrSvg(text$, [scale], [border], [level$])` | the same for the SVG |
 
 Every statement that takes `text$` makes the code again, so after it `QrSize`, `QrDark`,
 `QrVersion` and `QrMask` describe that code.
@@ -63,6 +68,4 @@ A wrong code gives `""`; `BarDraw` and the save statements do nothing with `""`.
 
 ## Files
 
-PNG files are greyscale, 1 bit a pixel, written with stored (uncompressed) deflate blocks, so they are
-larger than a compressed PNG of the same picture but need no compressor. A file of the same name is
-replaced.
+PNG files are greyscale, 1 bit a pixel, and compressed. A file of the same name is replaced.
