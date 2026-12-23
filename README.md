@@ -27,6 +27,36 @@ qbit install codemark          # from the registry
 qbit install ./codemark        # or from a copy of this repository
 ```
 
+## Showcase
+
+<p align="center"><img src="docs/images/labels.png" width="640" alt="The labels example: EAN-13, UPC-A, Code 128 and a QR code in a window"></p>
+
+The window of [`labels`](examples/labels.bas). [`hello`](examples/hello.bas) prints a QR code in the console:
+
+```text
+█████████████████████████████████████
+█████████████████████████████████████
+████ ▄▄▄▄▄ ███ ▀▀▀▄▀ ▀▀▄ █ ▄▄▄▄▄ ████
+████ █   █ █ █▀ ▄▀▀ █▀▄▀██ █   █ ████
+████ █▄▄▄█ █ ▄█▀  █▀ █ ▄▄█ █▄▄▄█ ████
+████▄▄▄▄▄▄▄█ █▄█ █ ▀ █▄█▄█▄▄▄▄▄▄▄████
+████ ▀  ▄▄▄▀▀▄██ ▀██▀▄█ ▀█   ▄▄█▀████
+████▄▄▀█  ▄█▀▀█▀▀ ▄  ▄██▀███▄▀█▀█████
+████▄ ▀██ ▄▀▄▄█▀ █▄▄▀▄▀▀ ▀▀▀▀▄▄█▀████
+████▀█▄█ █▄ ▀█▄  █▀ ▀█▄▀  ▀▀ ▄▄▀█████
+████▀█▄█ ▄▄▀ █ ▄▀▀▀▄▀▄█ █ ▀ ▀▄ █▀████
+████ █▄▀█▀▄  ██▄█ ▄▄ █▀█ ▀ ▄▄█▄▀█████
+████▄███▄▄▄█▀█▀█ █▄█▀▄▄▄ ▄▄▄ ▀   ████
+████ ▄▄▄▄▄ █▀█▀▄▀█▀▄▄▄   █▄█ ▄▄▀▀████
+████ █   █ █ ██▀▀▀▀▄▀▄▄▀ ▄▄▄▄▀ ▀▀████
+████ █▄▄▄█ █▄▀  ▄▄▀▄ ▄█▄  ▄ ▄ ▄ █████
+████▄▄▄▄▄▄▄█▄█▄█▄████▄▄▄██▄▄▄█▄██████
+█████████████████████████████████████
+▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+
+QR version 3 - 29 x 29 modules. Saved hello.png and hello.svg.
+```
+
 ## Examples
 
 | | |
