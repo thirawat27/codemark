@@ -1,0 +1,43 @@
+WIFI:T:WPA;S:Home;P:secret123;;
+WIFI:T:WEP;S:A\;B\\C\:D\,E\";P:p\;w;H:true;;
+WIFI:T:nopass;S:บ้านเรา;;
+BEGIN:VCARD<CR><LF>VERSION:3.0<CR><LF>N:Somchai Jaidee;;;;<CR><LF>FN:Somchai Jaidee<CR><LF>ORG:QB\, Ltd\; TH<CR><LF>TITLE:Dev<CR><LF>TEL:+66 81 234 5678<CR><LF>EMAIL:somchai@example.com<CR><LF>URL:https://example.com<CR><LF>ADR:;;1 Rama I Rd\,\nBangkok;;;;<CR><LF>END:VCARD
+BEGIN:VCARD<CR><LF>VERSION:3.0<CR><LF>N:สมชาย ใจดี;;;;<CR><LF>FN:สมชาย ใจดี<CR><LF>END:VCARD
+MECARD:N:Jaidee,Somchai;ADR:1\; Rama I;TEL:0812345678;EMAIL:s@example.com;URL:https\://example.com;NOTE:twolines;;
+mailto:a.b+c@example.com
+mailto:a@example.com?subject=Hello%20%26%20goodbye&body=Line%201%0D%0A%E0%B9%84%E0%B8%97%E0%B8%A2%3F
+mailto:a@example.com?body=only%20text
+SMSTO:0812345678:Hi: there
+SMSTO:+66812345678
+tel:+66812345678
+geo:13.756331,100.501765
+geo:-0.5,-180
+geo:0,0
+BEGIN:VEVENT<CR><LF>SUMMARY:Meeting\; room 2<CR><LF>DTSTART:20261231T180000<CR><LF>DTEND:20270101T013000<CR><LF>LOCATION:Bangkok\, TH<CR><LF>DESCRIPTION:Bring\ntea<CR><LF>END:VEVENT
+BEGIN:VEVENT<CR><LF>SUMMARY:สงกรานต์<CR><LF>DTSTART;VALUE=DATE:20270413<CR><LF>DTEND;VALUE=DATE:20270416<CR><LF>END:VEVENT
+BEGIN:VEVENT<CR><LF>SUMMARY:New year<CR><LF>DTSTART;VALUE=DATE:20261231<CR><LF>DTEND;VALUE=DATE:20270101<CR><LF>END:VEVENT
+BEGIN:VEVENT<CR><LF>SUMMARY:Leap<CR><LF>DTSTART;VALUE=DATE:20280228<CR><LF>DTEND;VALUE=DATE:20280229<CR><LF>END:VEVENT
+https://example.com
+http://example.com/%E0%B8%AA%E0%B8%B4%E0%B8%99%E0%B8%84%E0%B9%89%E0%B8%B2%20%E0%B9%83%E0%B8%AB%E0%B8%A1%E0%B9%88?q=%E0%B8%81&x=1%20#top
+--- mistakes
+none: the network has no name
+none: the security is WPA, WEP or nopass
+none: the contact has no name
+none: the contact has no name
+none: the e-mail address is not right
+none: the e-mail address is not right
+none: the phone number is not right
+none: the phone number is not right
+none: the phone number is not right
+none: the phone number is not right
+none: the latitude is -90 to 90, the longitude -180 to 180
+none: the latitude is -90 to 90, the longitude -180 to 180
+none: the event has no name
+none: a day is written 2026-12-31, with a time 2026-12-31 18:00
+none: a day is written 2026-12-31, with a time 2026-12-31 18:00
+none: a day is written 2026-12-31, with a time 2026-12-31 18:00
+none: the event ends before it starts
+none: the event ends before it starts
+none: give both days a time, or none
+none: the web address has no host
+none: write the host of the web address in ASCII (xn--...)

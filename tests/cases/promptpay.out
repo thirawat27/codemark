@@ -1,0 +1,17 @@
+
+PromptPay
+  ok    PromptPay > the code holds the payment that siamtext makes
+  ok    PromptPay > a wrong number or amount makes no code
+  ok    PromptPay > the caption
+
+Console
+  ok    Console > a Thai caption stands in the middle
+
+Pictures
+  ok    Pictures > a picture is read back
+  ok    Pictures > a code with a style and a logo stays readable
+  ok    Pictures > a logo that hides too much is refused
+  ok    Pictures > barcodes are read from pictures
+  ok    Pictures > what is no code
+
+9 tests: 9 passed (25 checks)

@@ -1,0 +1,23 @@
+ink with alpha on a paper without:
+-1  127  255 
+ 40422 
+files that cannot be written:
+cannot write the file no-folder/a.png
+the file has no name
+cannot write the file no-folder/a.png
+cannot write the file no-folder/a.bmp
+cannot write the file no-folder/a.png
+pictures that are too large:
+ 0 the picture would be too large
+ 0 the picture would be too large
+ 0 the picture would be too large
+ 0 the picture would be too large
+ 0 the border is too wide
+<svg xmlns="http://www.w3.org/2000/svg" width="95000000" hei
+-1 []
+images that are none:
+there is no such image
+there is no such image
+a text screen is not a picture
+a text screen is not a picture
+there is no QR code or barcode that can be read in the picture

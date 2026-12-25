@@ -1,13 +1,22 @@
 [package]
 name = "codemark"
-version = "0.1.1"
-description = "QR codes and barcodes as plain BASIC statements: QR (versions 1 to 40, levels L M Q H), EAN-13, EAN-8, UPC-A and Code 128, drawn on screen, as text, or saved as PNG and SVG"
+version = "1.0.0"
+description = "QR codes and barcodes as plain BASIC statements: QR (versions 1 to 40, levels L M Q H), EAN, UPC, Code 128 and GS1, Data Matrix, PDF417 and Aztec, drawn on screen, as text, or saved as PNG, SVG, EPS and BMP, and read from pictures"
 license = "MIT"
 repository = "https://github.com/thirawat27/codemark"
 homepage = "https://github.com/thirawat27/codemark"
 keywords = ["qr-code", "barcode", "ean13", "code128", "png"]
-qbnex = ">=2.6.2"
+qbnex = ">=2.7.0"
 abi = 1
 
 [modules]
 codemark = "bas/codemark.bas"
+codemark_phone = "bas/codemark_phone.bas"
+codemark_bars = "bas/codemark_bars.bas"
+codemark_grids = "bas/codemark_grids.bas"
+codemark_draw = "bas/codemark_draw.bas"
+codemark_read = "bas/codemark_read.bas"
+codemark_thai = "bas/codemark_thai.bas"
+
+[dependencies]
+siamtext = "^1.0.0"

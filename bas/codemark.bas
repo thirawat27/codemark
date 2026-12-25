@@ -15,26 +15,40 @@
 ' QR codes have every version (1 to 40, the smallest that fits is taken) and
 ' the four error levels L, M, Q and H; text is put in as digits, capitals or
 ' bytes (UTF-8), whichever is smallest. Barcodes are strings of 1 (a bar) and
-' 0 (a space), one character for each module.
+' 0 (a space), one character for each module; codes with rows are the same with
+' CHR$(10) after each row (QrGrid).
+'
+' The rest is in modules of its own, so that a program only compiles what it uses:
+'   codemark_phone   text for a phone: QrWifi QrVcard QrMeCard QrMail QrSms ...
+'   codemark_bars    more barcodes: UPC-E ISBN ISSN Code 39 Code 93 Codabar ITF GS1
+'   codemark_grids   Data Matrix, PDF417, Aztec, Micro QR, QR codes in parts
+'   codemark_draw    any code with its text under it, colours, shapes, a logo, as
+'                    PNG SVG EPS BMP or drawn, and sheets of labels: CodeSave ...
+'   codemark_read    reads QR codes and barcodes in pictures: CodeRead ...
+'   codemark_thai    PromptPay codes and Thai captions in a console
+' codemark_draw brings codemark_bars, codemark_read brings codemark_draw, and all bring
+' this one.
 '
 ' Written in QBNex BASIC only. Names that start with cm are the module's own
 ' and may change.
 '===============================================================================
 
-' the QR symbol made last
-DIM SHARED cmgQ(0 TO 176, 0 TO 176) AS _BYTE ' 1 = dark
-DIM SHARED cmgFn(0 TO 176, 0 TO 176) AS _BYTE ' 1 = a function module
-DIM SHARED cmgSize AS LONG, cmgVersion AS LONG, cmgMask AS LONG, cmgLevel AS LONG ' level 0 L, 1 M, 2 Q, 3 H
-DIM SHARED cmgError AS STRING, cmgReady AS LONG
+'$IMPORT:'hash'
 
-' GF(256) for Reed-Solomon, the codewords, the error correction of each block
-DIM SHARED cmgExp(0 TO 511) AS LONG, cmgLog(0 TO 255) AS LONG
+' the QR symbol made last, its rows one after the other
+DIM SHARED cmgQ(0 TO 31328) AS _UNSIGNED _BYTE ' 1 = dark; while a symbol is made, one bit for each of the 8 masks
+DIM SHARED cmgFn(0 TO 31328) AS _BYTE ' 1 = a function module
+DIM SHARED cmgSize AS LONG, cmgVersion AS LONG, cmgMask AS LONG, cmgLevel AS LONG ' level 0 L, 1 M, 2 Q, 3 H
+DIM SHARED cmgError AS STRING, cmgReady AS LONG, cmgN(0 TO 999) AS STRING
+DIM SHARED cmgTurn(0 TO 143) AS LONG ' the modules that the masks turn round, which repeat after 12, a bit for each mask
+
+' a Galois field for Reed-Solomon: the powers of 2 and their logarithms; the codewords
+DIM SHARED cmgFx(0 TO 8191) AS LONG, cmgFl(0 TO 4095) AS LONG
 DIM SHARED cmgCw(0 TO 3705) AS LONG, cmgOut(0 TO 3705) AS LONG
-DIM SHARED cmgEc(0 TO 80, 0 TO 29) AS LONG, cmgGen(0 TO 30) AS LONG
 DIM SHARED cmgEcTable(0 TO 3, 1 TO 40) AS LONG, cmgBlockTable(0 TO 3, 1 TO 40) AS LONG
 
-' Code 128 patterns, CRC-32 table
-DIM SHARED cmgC128(0 TO 106) AS STRING, cmgCrc(0 TO 255) AS _UNSIGNED LONG
+' Code 128 patterns
+DIM SHARED cmgC128(0 TO 106) AS STRING
 
 '-------------------------------------------------------------------------------
 ' QR codes
@@ -42,29 +56,38 @@ DIM SHARED cmgC128(0 TO 106) AS STRING, cmgCrc(0 TO 255) AS _UNSIGNED LONG
 
 ' Makes the QR code of text; -1 when it fits, 0 when it is too long (CodeError
 ' says why). level is "L" (7% of the code can be lost), "M" (15%, the
-' default), "Q" (25%) or "H" (30%). Then QrSize and QrDark read it.
-FUNCTION QrMake% (text AS STRING, OPTIONAL level AS STRING = "M")
-    DIM lv AS LONG, md AS LONG, v AS LONG, need AS LONG, bits AS STRING
+' default), "Q" (25%) or "H" (30%). version 1 to 40 is a size that is wanted (0: the
+' smallest that fits), mask 0 to 7 a mask (-1: the best). eci says which characters the
+' bytes are, 26 for UTF-8 (-1: it is not said; phones know). Then QrSize and QrDark
+' read the code.
+FUNCTION QrMake% (text AS STRING, OPTIONAL level AS STRING = "M", OPTIONAL version AS LONG = 0, OPTIONAL mask AS LONG = -1, OPTIONAL eci AS LONG = -1)
+    DIM head AS STRING
+    QrMake% = 0: cmgError = "": cmgReady = 0
+    IF eci > 999999 THEN cmgError = "the ECI is 0 to 999999": EXIT FUNCTION
+    IF eci >= 0 THEN head = cmEciBits$(eci)
+    QrMake% = cmQrBuild%(head, cmMode(text), text, level, version, mask)
+END FUNCTION
+
+' Makes the QR code of text in mode md, with the bits of head before it.
+FUNCTION cmQrBuild% (head AS STRING, md AS LONG, text AS STRING, level AS STRING, version AS LONG, mask AS LONG)
+    DIM lv AS LONG, v AS LONG, need AS LONG, bits AS STRING
     DIM nData AS LONG, i AS LONG, n AS LONG
     cmInit
-    QrMake% = 0: cmgError = "": cmgReady = 0
-    SELECT CASE UCASE$(level)
-        CASE "L": lv = 0
-        CASE "M", "": lv = 1
-        CASE "Q": lv = 2
-        CASE "H": lv = 3
-        CASE ELSE: cmgError = "the level is L, M, Q or H": EXIT FUNCTION
-    END SELECT
-    md = cmMode(text)
+    cmQrBuild% = 0: cmgError = "": cmgReady = 0
+    lv = cmLevelOf&(level)
+    IF lv < 0 THEN cmgError = "the level is L, M, Q or H": EXIT FUNCTION
+    IF version < 0 OR version > 40 THEN cmgError = "the version is 1 to 40": EXIT FUNCTION
+    IF mask < -1 OR mask > 7 THEN cmgError = "the mask is 0 to 7": EXIT FUNCTION
     FOR v = 1 TO 40
-        need = 4 + cmCountBits(md, v) + cmDataBits(md, LEN(text))
-        IF need <= cmDataCodewords(v, lv) * 8 THEN EXIT FOR
+        need = LEN(head) + 4 + cmCountBits(md, v) + cmDataBits(md, LEN(text))
+        IF need <= cmDataCodewords(v, lv) * 8 AND v >= version THEN EXIT FOR
     NEXT
     IF v > 40 THEN cmgError = "the text is too long for a QR code at level " + MID$("LMQH", lv + 1, 1): EXIT FUNCTION
+    IF version > 0 AND v > version THEN cmgError = "the text is too long for version " + cmN$(version) + " at level " + MID$("LMQH", lv + 1, 1): EXIT FUNCTION
     cmgVersion = v: cmgLevel = lv: cmgSize = v * 4 + 17
 
     ' the bits: mode, count, text, end, padding
-    bits = MID$("000100100100", md * 4 + 1, 4) + cmBin$(LEN(text), cmCountBits(md, v)) + cmEncode$(md, text)
+    bits = head + MID$("000100100100", md * 4 + 1, 4) + cmBin$(LEN(text), cmCountBits(md, v)) + cmEncode$(md, text)
     nData = cmDataCodewords(v, lv)
     n = nData * 8 - LEN(bits): IF n > 4 THEN n = 4
     bits = bits + STRING$(n, "0")
@@ -76,9 +99,9 @@ FUNCTION QrMake% (text AS STRING, OPTIONAL level AS STRING = "M")
         IF (i - LEN(bits) \ 8) MOD 2 = 0 THEN cmgCw(i) = &HEC ELSE cmgCw(i) = &H11
     NEXT
     cmInterleave v, lv
-    cmBuild
+    cmBuild mask
     cmgReady = -1
-    QrMake% = -1
+    cmQrBuild% = -1
 END FUNCTION
 
 ' The number of modules on a side of the QR code QrMake made (21 to 177),
@@ -91,7 +114,7 @@ END FUNCTION
 FUNCTION QrDark% (x AS LONG, y AS LONG)
     QrDark% = 0
     IF NOT cmgReady OR x < 0 OR y < 0 OR x >= cmgSize OR y >= cmgSize THEN EXIT FUNCTION
-    IF cmgQ(y, x) THEN QrDark% = -1
+    IF cmgQ(y * cmgSize + x) THEN QrDark% = -1
 END FUNCTION
 
 ' The version (1 to 40) of the QR code QrMake made; 0 when it made none.
@@ -116,58 +139,22 @@ END FUNCTION
 ' drawn); "ascii" uses ## and two spaces for a module, "invert" is blocks for a
 ' light background. A border of 4 modules is around it.
 FUNCTION QrText$ (text AS STRING, OPTIONAL level AS STRING = "M", OPTIONAL style AS STRING = "blocks", OPTIONAL border AS LONG = 4)
-    DIM r AS STRING, x AS LONG, y AS LONG, top AS LONG, bottom AS LONG, st AS STRING, lightOn AS LONG
-    DIM full AS STRING, upper AS STRING, lower AS STRING, bo AS LONG
     QrText$ = ""
-    IF NOT QrMake(text, level) THEN EXIT FUNCTION
-    bo = cmLeast(border, 0)
-    st = LCASE$(style)
-    IF st = "ascii" THEN
-        FOR y = -bo TO cmgSize + bo - 1
-            FOR x = -bo TO cmgSize + bo - 1
-                IF QrDark(x, y) THEN r = r + "##" ELSE r = r + "  "
-            NEXT
-            r = r + CHR$(10)
-        NEXT
-        QrText$ = r: EXIT FUNCTION
-    END IF
-    lightOn = (st <> "invert") ' draw the light modules on a dark console
-    full = CHR$(&HE2) + CHR$(&H96) + CHR$(&H88)
-    upper = CHR$(&HE2) + CHR$(&H96) + CHR$(&H80)
-    lower = CHR$(&HE2) + CHR$(&H96) + CHR$(&H84)
-    FOR y = -bo TO cmgSize + bo - 1 STEP 2
-        FOR x = -bo TO cmgSize + bo - 1
-            top = QrDark(x, y): bottom = QrDark(x, y + 1)
-            IF y + 1 > cmgSize + bo - 1 THEN bottom = lightOn ' past the last row: left as the console is
-            IF lightOn THEN top = NOT top: bottom = NOT bottom
-            IF top AND bottom THEN
-                r = r + full
-            ELSEIF top THEN
-                r = r + upper
-            ELSEIF bottom THEN
-                r = r + lower
-            ELSE
-                r = r + " "
-            END IF
-        NEXT
-        r = r + CHR$(10)
-    NEXT
-    QrText$ = r
+    IF QrMake(text, level) THEN QrText$ = cmLines$(cmSymbol$, cmgSize, cmgSize, style, cmLeast(border, 0))
 END FUNCTION
 
 ' Draws the QR code of text on the current image (_DEST) at x, y: scale pixels
 ' for a module, a light border of border modules. ink and paper are the colours
 ' (black and white in a 32-bit image).
 SUB QrDraw (text AS STRING, x AS LONG, y AS LONG, OPTIONAL scale AS LONG = 4, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M", OPTIONAL ink AS _UNSIGNED LONG = &HFF000000~&, OPTIONAL paper AS _UNSIGNED LONG = &HFFFFFFFF~&)
-    DIM i AS LONG, j AS LONG, side AS LONG, sc AS LONG, bo AS LONG
+    DIM s AS STRING, j AS LONG, side AS LONG, sc AS LONG, bo AS LONG
     IF NOT QrMake(text, level) THEN EXIT SUB
     sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
     side = (cmgSize + bo * 2) * sc
     LINE (x, y)-(x + side - 1, y + side - 1), paper, BF
+    s = cmSymbol$
     FOR j = 0 TO cmgSize - 1
-        FOR i = 0 TO cmgSize - 1
-            IF cmgQ(j, i) THEN LINE (x + (i + bo) * sc, y + (j + bo) * sc)-STEP(sc - 1, sc - 1), ink, BF
-        NEXT
+        cmDrawRow MID$(s, j * (cmgSize + 1) + 1, cmgSize), x + bo * sc, y + (j + bo) * sc, sc, sc, ink
     NEXT
 END SUB
 
@@ -191,50 +178,40 @@ END SUB
 ' The bytes of the PNG that QrSavePng saves, without a file: to send a code to a
 ' browser or to keep it in a database. "" when the text does not fit.
 FUNCTION QrPng$ (text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
-    DIM w AS LONG, px AS STRING, rowBytes AS STRING, x AS LONG, y AS LONG, k AS LONG, sc AS LONG, bo AS LONG
+    DIM w AS LONG, s AS STRING, px AS STRING, light AS STRING, y AS LONG, sc AS LONG, bo AS LONG
     IF NOT QrMake(text, level) THEN EXIT FUNCTION
     sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
-    w = (cmgSize + bo * 2) * sc
-    FOR y = 0 TO cmgSize + bo * 2 - 1
-        rowBytes = ""
-        FOR x = 0 TO cmgSize + bo * 2 - 1
-            IF QrDark(x - bo, y - bo) THEN rowBytes = rowBytes + STRING$(sc, "0") ELSE rowBytes = rowBytes + STRING$(sc, "1")
-        NEXT
-        rowBytes = cmPngRow$(rowBytes)
-        FOR k = 1 TO sc
-            px = px + rowBytes
-        NEXT
+    w = cmPngSize&(cmgSize + bo * 2, sc, 0): IF w = 0 THEN EXIT FUNCTION
+    s = cmSymbol$
+    light = cmPngRows$("", w, bo, sc, bo * sc)
+    px = light
+    FOR y = 0 TO cmgSize - 1
+        px = px + cmPngRows$(MID$(s, y * (cmgSize + 1) + 1, cmgSize), w, bo, sc, sc)
     NEXT
-    QrPng$ = cmPng$(w, w, px)
+    QrPng$ = cmPng$(w, w, px + light)
 END FUNCTION
 
 ' The text of the SVG that QrSaveSvg saves. It can stand in the HTML of a page as
 ' it is. "" when the text does not fit.
 FUNCTION QrSvg$ (text AS STRING, OPTIONAL scale AS LONG = 8, OPTIONAL border AS LONG = 4, OPTIONAL level AS STRING = "M")
-    DIM s AS STRING, x AS LONG, y AS LONG, run1 AS LONG, side AS LONG, q AS STRING, sc AS LONG, bo AS LONG
+    DIM s AS STRING, r AS STRING, y AS LONG, side AS LONG, sc AS LONG, bo AS LONG
     IF NOT QrMake(text, level) THEN EXIT FUNCTION
     sc = cmLeast(scale, 1): bo = cmLeast(border, 0)
-    q = CHR$(34)
     side = cmgSize + bo * 2
-    s = cmSvgHead$(side * sc, side * sc, side, side)
-    s = s + "<path d=" + q
+    r = cmSvgHead$(CDBL(side) * sc, CDBL(side) * sc, side, side)
+    s = cmSymbol$
     FOR y = 0 TO cmgSize - 1
-        x = 0
-        DO WHILE x < cmgSize
-            IF cmgQ(y, x) THEN
-                run1 = x
-                DO WHILE x < cmgSize
-                    IF cmgQ(y, x) = 0 THEN EXIT DO
-                    x = x + 1
-                LOOP
-                s = s + "M" + cmN$(run1 + bo) + " " + cmN$(y + bo) + "h" + cmN$(x - run1) + "v1h-" + cmN$(x - run1) + "z"
-            ELSE
-                x = x + 1
-            END IF
-        LOOP
+        r = r + cmSvgRow$(MID$(s, y * (cmgSize + 1) + 1, cmgSize), bo, cmN$(y + bo), "1")
     NEXT
-    s = s + q + " fill=" + q + "#000" + q + "/></svg>" + CHR$(10)
-    QrSvg$ = s
+    QrSvg$ = r + cmSvgEnd$
+END FUNCTION
+
+' The QR code of text as rows of 1 (dark) and 0, each ending in CHR$(10): what
+' CodeDraw, CodeSave and the other Code statements take. version (1 to 40), mask (0 to
+' 7) and eci are as in QrMake.
+FUNCTION QrGrid$ (text AS STRING, OPTIONAL level AS STRING = "M", OPTIONAL version AS LONG = 0, OPTIONAL mask AS LONG = -1, OPTIONAL eci AS LONG = -1)
+    QrGrid$ = ""
+    IF QrMake(text, level, version, mask, eci) THEN QrGrid$ = cmSymbol$
 END FUNCTION
 
 '-------------------------------------------------------------------------------
@@ -269,7 +246,8 @@ END FUNCTION
 
 ' The bars of an EAN-13 code: 95 modules of 1 and 0. Give 12 digits (the check
 ' digit is added) or 13 (it is checked). "" when it is not a code (CodeError).
-FUNCTION Ean13Bars$ (digits AS STRING)
+' addon is 2 or 5 more digits that stand right of it, or "".
+FUNCTION Ean13Bars$ (digits AS STRING, OPTIONAL addon AS STRING = "")
     DIM d AS STRING, r AS STRING, par AS STRING, i AS LONG
     Ean13Bars$ = ""
     d = cmEanDigits$(digits, 13): IF d = "" THEN EXIT FUNCTION
@@ -282,11 +260,11 @@ FUNCTION Ean13Bars$ (digits AS STRING)
     FOR i = 8 TO 13
         r = r + cmEanDigit$(MID$(d, i, 1), "R")
     NEXT
-    Ean13Bars$ = r + "101"
+    Ean13Bars$ = cmWithAddOn$(r + "101", addon)
 END FUNCTION
 
 ' The bars of an EAN-8 code: 67 modules. Give 7 digits or 8.
-FUNCTION Ean8Bars$ (digits AS STRING)
+FUNCTION Ean8Bars$ (digits AS STRING, OPTIONAL addon AS STRING = "")
     DIM d AS STRING, r AS STRING, i AS LONG
     Ean8Bars$ = ""
     d = cmEanDigits$(digits, 8): IF d = "" THEN EXIT FUNCTION
@@ -294,157 +272,128 @@ FUNCTION Ean8Bars$ (digits AS STRING)
     FOR i = 1 TO 4: r = r + cmEanDigit$(MID$(d, i, 1), "L"): NEXT
     r = r + "01010"
     FOR i = 5 TO 8: r = r + cmEanDigit$(MID$(d, i, 1), "R"): NEXT
-    Ean8Bars$ = r + "101"
+    Ean8Bars$ = cmWithAddOn$(r + "101", addon)
 END FUNCTION
 
 ' The bars of a UPC-A code: 95 modules. Give 11 digits or 12.
-FUNCTION UpcaBars$ (digits AS STRING)
+FUNCTION UpcaBars$ (digits AS STRING, OPTIONAL addon AS STRING = "")
     DIM d AS STRING
     UpcaBars$ = ""
     d = cmEanDigits$(digits, 12): IF d = "" THEN EXIT FUNCTION
-    UpcaBars$ = Ean13Bars$("0" + d)
+    UpcaBars$ = Ean13Bars$("0" + d, addon)
+END FUNCTION
+
+' The bars of the 2-digit add-on that stands right of an EAN or UPC (the number of a
+' magazine): 20 modules.
+FUNCTION Ean2Bars$ (digits AS STRING)
+    DIM par AS STRING
+    Ean2Bars$ = "": cmgError = ""
+    IF LEN(digits) <> 2 OR NOT cmAllDigits(digits) THEN cmgError = "give 2 digits": EXIT FUNCTION
+    par = MID$("LLLGGLGG", (VAL(digits) MOD 4) * 2 + 1, 2)
+    Ean2Bars$ = "1011" + cmEanDigit$(LEFT$(digits, 1), LEFT$(par, 1)) + "01" + cmEanDigit$(RIGHT$(digits, 1), RIGHT$(par, 1))
+END FUNCTION
+
+' The bars of the 5-digit add-on (the price of a book): 47 modules.
+FUNCTION Ean5Bars$ (digits AS STRING)
+    DIM i AS LONG, sum AS LONG, r AS STRING, par AS STRING
+    Ean5Bars$ = "": cmgError = ""
+    IF LEN(digits) <> 5 OR NOT cmAllDigits(digits) THEN cmgError = "give 5 digits": EXIT FUNCTION
+    FOR i = 1 TO 5
+        IF i MOD 2 = 1 THEN sum = sum + VAL(MID$(digits, i, 1)) * 3 ELSE sum = sum + VAL(MID$(digits, i, 1)) * 9
+    NEXT
+    par = cmEan5Sets$(sum MOD 10)
+    r = "1011"
+    FOR i = 1 TO 5
+        IF i > 1 THEN r = r + "01"
+        r = r + cmEanDigit$(MID$(digits, i, 1), MID$(par, i, 1))
+    NEXT
+    Ean5Bars$ = r
 END FUNCTION
 
 ' The bars of a Code 128 code of text (the characters 32 to 126): letters
 ' and signs in set B, runs of digits in set C (two digits a symbol), with the
 ' check symbol and the stop. "" when text has other characters.
 FUNCTION Code128Bars$ (text AS STRING)
-    DIM i AS LONG, n AS LONG, cur AS LONG, run1 AS LONG, k AS LONG, a AS LONG
-    DIM vals(0 TO 300) AS LONG, nv AS LONG, sum AS LONG, r AS STRING
-    cmInit
-    Code128Bars$ = "": cmgError = ""
-    n = LEN(text)
-    IF n = 0 THEN cmgError = "there is no text": EXIT FUNCTION
-    FOR i = 1 TO n
-        a = ASC(text, i)
-        IF a < 32 OR a > 126 THEN cmgError = "Code 128 here takes the characters 32 to 126 only": EXIT FUNCTION
-    NEXT
-    i = 1: cur = 0 ' 0 none yet, 1 set B, 2 set C
-    DO WHILE i <= n
-        run1 = 0
-        DO WHILE i + run1 <= n
-            a = ASC(text, i + run1)
-            IF a < 48 OR a > 57 THEN EXIT DO
-            run1 = run1 + 1
-        LOOP
-        ' set C pays when the run is long enough: 4 at the start or end, 6 between
-        IF run1 >= 2 AND ((cur = 0 AND (run1 >= 4 OR run1 = n)) OR (run1 >= 4 AND i + run1 > n) OR run1 >= 6) THEN
-            IF run1 MOD 2 = 1 AND cur <> 2 THEN
-                ' an odd run: one digit in set B first
-                IF cur = 0 THEN vals(nv) = 104: nv = nv + 1: cur = 1
-                vals(nv) = ASC(text, i) - 32: nv = nv + 1: i = i + 1: run1 = run1 - 1
-            END IF
-            IF cur = 0 THEN vals(nv) = 105: nv = nv + 1
-            IF cur = 1 THEN vals(nv) = 99: nv = nv + 1
-            cur = 2
-            FOR k = 1 TO run1 \ 2
-                IF nv > 290 THEN EXIT FOR
-                vals(nv) = VAL(MID$(text, i, 2)): nv = nv + 1: i = i + 2
-            NEXT
-        ELSE
-            IF cur = 0 THEN vals(nv) = 104: nv = nv + 1
-            IF cur = 2 THEN vals(nv) = 100: nv = nv + 1
-            cur = 1
-            vals(nv) = ASC(text, i) - 32: nv = nv + 1: i = i + 1
-        END IF
-        IF nv > 290 THEN cmgError = "the text is too long": EXIT FUNCTION
-    LOOP
-    sum = vals(0)
-    FOR i = 1 TO nv - 1
-        sum = sum + vals(i) * i
-    NEXT
-    vals(nv) = sum MOD 103: nv = nv + 1
-    FOR i = 0 TO nv - 1
-        r = r + cmgC128(vals(i))
-    NEXT
-    Code128Bars$ = r + cmgC128(106)
+    Code128Bars$ = cmCode128$(text, 0)
 END FUNCTION
 
 ' Draws bars (a string of 1 and 0 from Ean13Bars, Code128Bars ...) on the
 ' current image at x, y: moduleWidth pixels for a module, height pixels high,
 ' with a light quiet zone of border modules on both sides.
 SUB BarDraw (bars AS STRING, x AS LONG, y AS LONG, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10, OPTIONAL ink AS _UNSIGNED LONG = &HFF000000~&, OPTIONAL paper AS _UNSIGNED LONG = &HFFFFFFFF~&)
-    DIM i AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
+    DIM mw AS LONG, ht AS LONG, bo AS LONG
     IF bars = "" THEN EXIT SUB
     mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
     LINE (x, y)-(x + (LEN(bars) + bo * 2) * mw - 1, y + ht - 1), paper, BF
-    FOR i = 1 TO LEN(bars)
-        IF MID$(bars, i, 1) = "1" THEN LINE (x + (i - 1 + bo) * mw, y)-STEP(mw - 1, ht - 1), ink, BF
-    NEXT
+    cmDrawRow bars, x + bo * mw, y, mw, ht, ink
 END SUB
 
 ' Saves bars as a PNG picture, black on white.
 SUB BarSavePng (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
-    DIM rowBytes AS STRING, px AS STRING, i AS LONG, w AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
-    IF bars = "" THEN EXIT SUB
-    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
-    rowBytes = STRING$(bo * mw, "1")
-    FOR i = 1 TO LEN(bars)
-        IF MID$(bars, i, 1) = "1" THEN rowBytes = rowBytes + STRING$(mw, "0") ELSE rowBytes = rowBytes + STRING$(mw, "1")
-    NEXT
-    rowBytes = rowBytes + STRING$(bo * mw, "1")
-    w = LEN(rowBytes)
-    rowBytes = cmPngRow$(rowBytes)
-    FOR i = 1 TO ht
-        px = px + rowBytes
-    NEXT
-    cmWriteFile file, cmPng$(w, ht, px)
+    DIM s AS STRING
+    s = BarPng$(bars, moduleWidth, height, border)
+    IF s <> "" THEN cmWriteFile file, s
 END SUB
+
+' The bytes of the PNG that BarSavePng saves, without a file; "" for no bars.
+FUNCTION BarPng$ (bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
+    DIM w AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
+    BarPng$ = "": cmgError = ""
+    IF bars = "" THEN EXIT FUNCTION
+    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
+    w = cmPngSize&(LEN(bars) + bo * 2, mw, ht): IF w = 0 THEN EXIT FUNCTION
+    BarPng$ = cmPng$(w, ht, cmPngRows$(bars, w, bo, mw, ht))
+END FUNCTION
 
 ' Saves bars as an SVG picture: moduleWidth and height in the picture's units.
 SUB BarSaveSvg (file AS STRING, bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
-    DIM s AS STRING, i AS LONG, j AS LONG, q AS STRING, total AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
-    IF bars = "" THEN EXIT SUB
-    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
-    q = CHR$(34)
-    total = LEN(bars) + bo * 2
-    s = cmSvgHead$(total * mw, ht, total, ht / mw)
-    s = s + "<path d=" + q
-    i = 1
-    DO WHILE i <= LEN(bars)
-        IF MID$(bars, i, 1) = "1" THEN
-            j = i
-            DO WHILE j <= LEN(bars)
-                IF MID$(bars, j, 1) <> "1" THEN EXIT DO
-                j = j + 1
-            LOOP
-            s = s + "M" + cmN$(i - 1 + bo) + " 0h" + cmN$(j - i) + "v" + cmN$(ht / mw) + "h-" + cmN$(j - i) + "z"
-            i = j
-        ELSE
-            i = i + 1
-        END IF
-    LOOP
-    s = s + q + " fill=" + q + "#000" + q + "/></svg>" + CHR$(10)
-    cmWriteFile file, s
+    DIM s AS STRING
+    s = BarSvg$(bars, moduleWidth, height, border)
+    IF s <> "" THEN cmWriteFile file, s
 END SUB
+
+' The text of the SVG that BarSaveSvg saves; it can stand in the HTML of a page.
+FUNCTION BarSvg$ (bars AS STRING, OPTIONAL moduleWidth AS LONG = 2, OPTIONAL height AS LONG = 60, OPTIONAL border AS LONG = 10)
+    DIM total AS LONG, mw AS LONG, ht AS LONG, bo AS LONG
+    BarSvg$ = "": cmgError = ""
+    IF bars = "" THEN EXIT FUNCTION
+    mw = cmLeast(moduleWidth, 1): ht = cmLeast(height, 1): bo = cmLeast(border, 0)
+    total = LEN(bars) + bo * 2
+    BarSvg$ = cmSvgHead$(CDBL(total) * mw, ht, total, ht / mw) + cmSvgRow$(bars, bo, "0", cmN$(ht / mw)) + cmSvgEnd$
+END FUNCTION
 
 '-------------------------------------------------------------------------------
 ' The module's own: QR
 '-------------------------------------------------------------------------------
 
 SUB cmInit
-    DIM i AS LONG, x AS LONG, k AS LONG, c AS _UNSIGNED LONG, t AS STRING
+    DIM lv AS LONG, v AS LONG, i AS LONG, ec AS STRING, blocks AS STRING, t AS STRING
     STATIC done AS LONG
     IF done THEN EXIT SUB
     done = -1
-    x = 1
-    FOR i = 0 TO 254
-        cmgExp(i) = x: cmgLog(x) = i
-        x = x * 2: IF x > 255 THEN x = x XOR &H11D
+    ' of versions 1 to 40, for L, M, Q and H: the error correction codewords of a block, two
+    ' digits each, then the number of blocks (ISO/IEC 18004 table 9)
+    ec = "07101520261820243018202426302224283028282828303026283030303030303030303030303030"
+    ec = ec + "10162618241618222226302222242428282626262628282828282828282828282828282828282828"
+    ec = ec + "13221826182418222024282624203024282826302830303030283030303030303030303030303030"
+    ec = ec + "17282216222826262428242822242430282826283024303030303030303030303030303030303030"
+    blocks = "01010101010202020204040404040606060607080809091012121213141516171819192021222425"
+    blocks = blocks + "01010102020404040505050809091010111314161717182021232526282931333537384043454749"
+    blocks = blocks + "01010202040406060808081012161217161821202323252729343435384043454851535659626568"
+    blocks = blocks + "01010204040405060808111116161816192125252534303235374042454851545760636670747781"
+    FOR lv = 0 TO 3
+        FOR v = 1 TO 40
+            i = (lv * 40 + v) * 2 - 1
+            cmgEcTable(lv, v) = VAL(MID$(ec, i, 2)): cmgBlockTable(lv, v) = VAL(MID$(blocks, i, 2))
+        NEXT
     NEXT
-    FOR i = 255 TO 511: cmgExp(i) = cmgExp(i - 255): NEXT
-    ' error correction codewords per block, then blocks (ISO/IEC 18004 table 9)
-    cmTable 0, 0, "7,10,15,20,26,18,20,24,30,18,20,24,26,30,22,24,28,30,28,28,28,28,30,30,26,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30"
-    cmTable 0, 1, "10,16,26,18,24,16,18,22,22,26,30,22,22,24,24,28,28,26,26,26,26,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28,28"
-    cmTable 0, 2, "13,22,18,26,18,24,18,22,20,24,28,26,24,20,30,24,28,28,26,30,28,30,30,30,30,28,30,30,30,30,30,30,30,30,30,30,30,30,30,30"
-    cmTable 0, 3, "17,28,22,16,22,28,26,26,24,28,24,28,22,24,24,30,28,28,26,28,30,24,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30,30"
-    cmTable 1, 0, "1,1,1,1,1,2,2,2,2,4,4,4,4,4,6,6,6,6,7,8,8,9,9,10,12,12,12,13,14,15,16,17,18,19,19,20,21,22,24,25"
-    cmTable 1, 1, "1,1,1,2,2,4,4,4,5,5,5,8,9,9,10,10,11,13,14,16,17,17,18,20,21,23,25,26,28,29,31,33,35,37,38,40,43,45,47,49"
-    cmTable 1, 2, "1,1,2,2,4,4,6,6,8,8,8,10,12,16,12,17,16,18,21,20,23,23,25,27,29,34,34,35,38,40,43,45,48,51,53,56,59,62,65,68"
-    cmTable 1, 3, "1,1,2,4,4,4,5,6,8,8,11,11,16,16,18,16,19,21,25,25,25,34,30,32,35,37,40,42,45,48,51,54,57,60,63,66,70,74,77,81"
+    FOR i = 0 TO 143
+        FOR v = 0 TO 7
+            IF cmMaskAt%(v, i MOD 12, i \ 12) THEN cmgTurn(i) = cmgTurn(i) + 2 ^ v
+        NEXT
+    NEXT
     ' Code 128: the 106 symbols and the stop with its last bar
-    t = ""
-    t = t + "11011001100110011011001100110011010010011000100100011001000100110010011001000100110001001000110010011001001000"
+    t = "11011001100110011011001100110011010010011000100100011001000100110010011001000100110001001000110010011001001000"
     t = t + "11001000100110001001001011001110010011011100100110011101011100110010011101100100111001101100111001011001011100"
     t = t + "11001001110110111001001100111010011101101110111010011001110010110011100100110111011001001110011010011100110010"
     t = t + "11011011000110110001101100011011010100011000100010110001000100011010110001000100011010001000110001011010001000"
@@ -459,39 +408,18 @@ SUB cmInit
         cmgC128(i) = MID$(t, i * 11 + 1, 11)
     NEXT
     cmgC128(106) = "1100011101011"
-    FOR i = 0 TO 255
-        c = i
-        FOR k = 1 TO 8
-            IF c AND 1 THEN c = (c \ 2) XOR &HEDB88320~& ELSE c = c \ 2
-        NEXT
-        cmgCrc(i) = c
-    NEXT
-END SUB
-
-' Fills one row of the block tables from a list of 40 numbers.
-SUB cmTable (which AS LONG, lv AS LONG, list AS STRING)
-    DIM v AS LONG, p AS LONG, q AS LONG
-    p = 1
-    FOR v = 1 TO 40
-        q = INSTR(p, list + ",", ",")
-        IF which = 0 THEN cmgEcTable(lv, v) = VAL(MID$(list, p, q - p)) ELSE cmgBlockTable(lv, v) = VAL(MID$(list, p, q - p))
-        p = q + 1
-    NEXT
 END SUB
 
 ' 0 digits, 1 capitals (alphanumeric), 2 bytes
 FUNCTION cmMode% (text AS STRING)
-    DIM i AS LONG, c AS STRING, alnum AS LONG
-    IF LEN(text) = 0 THEN cmMode% = 2: EXIT FUNCTION
-    cmMode% = 0
+    DIM i AS LONG, k AS LONG, md AS LONG
+    IF text = "" THEN md = 2
     FOR i = 1 TO LEN(text)
-        c = MID$(text, i, 1)
-        IF c < "0" OR c > "9" THEN cmMode% = 1: alnum = -1: EXIT FOR
+        k = INSTR("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:", MID$(text, i, 1))
+        IF k = 0 THEN md = 2: EXIT FOR
+        IF k > 10 THEN md = 1
     NEXT
-    IF NOT alnum THEN EXIT FUNCTION
-    FOR i = 1 TO LEN(text)
-        IF INSTR("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:", MID$(text, i, 1)) = 0 THEN cmMode% = 2: EXIT FUNCTION
-    NEXT
+    cmMode% = md
 END FUNCTION
 
 ' Bits of the character count for mode md in version v.
@@ -548,11 +476,7 @@ END FUNCTION
 
 ' value as bits, most significant first.
 FUNCTION cmBin$ (value AS LONG, bits AS LONG)
-    DIM r AS STRING, i AS LONG
-    FOR i = bits - 1 TO 0 STEP -1
-        IF value AND 2 ^ i THEN r = r + "1" ELSE r = r + "0"
-    NEXT
-    cmBin$ = r
+    cmBin$ = RIGHT$("00000000000000000000" + _BIN$(value), bits)
 END FUNCTION
 
 ' Modules that hold codewords and remainder bits in version v.
@@ -574,107 +498,91 @@ END FUNCTION
 ' Splits the data codewords into blocks, adds the error correction of each,
 ' and interleaves them into cmgOut.
 SUB cmInterleave (v AS LONG, lv AS LONG)
-    DIM nb AS LONG, ecLen AS LONG, raw AS LONG, nShort AS LONG, shortLen AS LONG
-    DIM b AS LONG, i AS LONG, k AS LONG, pos1 AS LONG, dLen AS LONG, factor AS LONG, maxD AS LONG
-    DIM startAt(0 TO 80) AS LONG, lenOf(0 TO 80) AS LONG
-    nb = cmgBlockTable(lv, v): ecLen = cmgEcTable(lv, v)
+    DIM nb AS LONG, ec AS LONG, raw AS LONG, nShort AS LONG, dataN AS LONG, shortLen AS LONG
+    DIM b AS LONG, i AS LONG, first AS LONG, n AS LONG, e(0 TO 30) AS LONG
+    nb = cmgBlockTable(lv, v): ec = cmgEcTable(lv, v)
     raw = cmRawModules(v) \ 8
-    nShort = nb - raw MOD nb: shortLen = raw \ nb
-    cmGenerator ecLen
-    pos1 = 0
+    nShort = nb - raw MOD nb: shortLen = raw \ nb - ec ' the later blocks have one more
+    dataN = raw - nb * ec
+    cmField 8, &H11D
     FOR b = 0 TO nb - 1
-        dLen = shortLen - ecLen: IF b >= nShort THEN dLen = dLen + 1
-        startAt(b) = pos1: lenOf(b) = dLen
-        FOR k = 0 TO ecLen - 1: cmgEc(b, k) = 0: NEXT
-        FOR i = 0 TO dLen - 1
-            factor = cmgCw(pos1 + i) XOR cmgEc(b, 0)
-            FOR k = 0 TO ecLen - 2
-                cmgEc(b, k) = cmgEc(b, k + 1) XOR cmMul(cmgGen(k), factor)
-            NEXT
-            cmgEc(b, ecLen - 1) = cmMul(cmgGen(ecLen - 1), factor)
-        NEXT
-        pos1 = pos1 + dLen
-        IF dLen > maxD THEN maxD = dLen
-    NEXT
-    k = 0
-    FOR i = 0 TO maxD - 1
-        FOR b = 0 TO nb - 1
-            IF i < lenOf(b) THEN cmgOut(k) = cmgCw(startAt(b) + i): k = k + 1
-        NEXT
-    NEXT
-    FOR i = 0 TO ecLen - 1
-        FOR b = 0 TO nb - 1
-            cmgOut(k) = cmgEc(b, i): k = k + 1
-        NEXT
+        n = shortLen: IF b >= nShort THEN n = n + 1
+        cmFieldCheck cmgCw(), first, n, e(), ec, 0
+        FOR i = 0 TO shortLen - 1: cmgOut(i * nb + b) = cmgCw(first + i): NEXT
+        IF b >= nShort THEN cmgOut(shortLen * nb + b - nShort) = cmgCw(first + shortLen)
+        FOR i = 0 TO ec - 1: cmgOut(dataN + i * nb + b) = e(i): NEXT
+        first = first + n
     NEXT
 END SUB
 
-' The Reed-Solomon divisor of degree n, highest term left out.
-SUB cmGenerator (n AS LONG)
-    DIM i AS LONG, j AS LONG, root AS LONG
-    FOR i = 0 TO n - 1: cmgGen(i) = 0: NEXT
-    cmgGen(n - 1) = 1
-    root = 1
+' The tables of a Galois field of 2 ^ bits numbers.
+SUB cmField (bits AS LONG, poly AS LONG)
+    DIM i AS LONG, x AS LONG, n AS LONG
+    STATIC now1 AS LONG
+    IF now1 = poly THEN EXIT SUB
+    now1 = poly
+    n = 2 ^ bits - 1: x = 1
     FOR i = 0 TO n - 1
-        FOR j = 0 TO n - 1
-            cmgGen(j) = cmMul(cmgGen(j), root)
-            IF j + 1 < n THEN cmgGen(j) = cmgGen(j) XOR cmgGen(j + 1)
-        NEXT
-        root = cmMul(root, 2)
+        cmgFx(i) = x: cmgFx(i + n) = x: cmgFl(x) = i
+        x = x * 2: IF x > n THEN x = x XOR poly
     NEXT
 END SUB
 
-FUNCTION cmMul& (a AS LONG, b AS LONG)
-    IF a = 0 OR b = 0 THEN cmMul& = 0 ELSE cmMul& = cmgExp(cmgLog(a) + cmgLog(b))
-END FUNCTION
-
-' Draws the symbol: function patterns, codewords, the best mask, format and
-' version.
-SUB cmBuild
-    DIM x AS LONG, y AS LONG, i AS LONG, best AS LONG, bestPen AS LONG, p AS LONG, m AS LONG
-    DIM al(0 TO 7) AS LONG, na AS LONG, stp AS LONG, j AS LONG
-    FOR y = 0 TO cmgSize - 1
-        FOR x = 0 TO cmgSize - 1
-            cmgQ(y, x) = 0: cmgFn(y, x) = 0
+' Puts the ec check words of the n words in d, from place first on, in e, in the field of
+' cmField; the generator has the roots 2 ^ root to 2 ^ (root + ec - 1).
+SUB cmFieldCheck (d() AS LONG, first AS LONG, n AS LONG, e() AS LONG, ec AS LONG, root AS LONG)
+    DIM g(0 TO ec) AS LONG, i AS LONG, j AS LONG, f AS LONG
+    g(0) = 1
+    FOR i = 1 TO ec
+        FOR j = i TO 1 STEP -1
+            g(j) = g(j) XOR cmgFx(cmgFl(g(j - 1)) + i - 1 + root)
         NEXT
     NEXT
+    FOR j = 0 TO ec: g(j) = cmgFl(g(j)): e(j) = 0: NEXT ' the logarithms: no factor is 0
+    FOR i = first TO first + n - 1
+        f = d(i) XOR e(0)
+        IF f THEN
+            f = cmgFl(f)
+            FOR j = 1 TO ec: e(j - 1) = e(j) XOR cmgFx(f + g(j)): NEXT
+        ELSE
+            FOR j = 1 TO ec: e(j - 1) = e(j): NEXT
+        END IF
+    NEXT
+END SUB
+
+' Draws the symbol: function patterns, codewords, the best mask (or the one asked for),
+' format and version. Until the mask is known every module is a byte that has the module
+' under mask 0 in bit 0 to the one under mask 7 in bit 7.
+SUB cmBuild (mask AS LONG)
+    DIM i AS LONG, best AS LONG, al(0 TO 7) AS LONG, na AS LONG, j AS LONG
+    ERASE cmgQ, cmgFn
     FOR i = 0 TO cmgSize - 1
         cmSet 6, i, (i MOD 2 = 0): cmSet i, 6, (i MOD 2 = 0)
     NEXT
     cmFinder 3, 3: cmFinder cmgSize - 4, 3: cmFinder 3, cmgSize - 4
     IF cmgVersion > 1 THEN
-        na = cmgVersion \ 7 + 2
-        IF cmgVersion = 32 THEN stp = 26 ELSE stp = ((cmgVersion * 4 + na * 2 + 1) \ (na * 2 - 2)) * 2
-        al(0) = 6
-        FOR i = 1 TO na - 1
-            al(na - i) = cmgSize - 7 - (i - 1) * stp
-        NEXT
+        cmCenters cmgVersion, al(), na
         FOR i = 0 TO na - 1
             FOR j = 0 TO na - 1
                 IF NOT ((i = 0 AND j = 0) OR (i = 0 AND j = na - 1) OR (i = na - 1 AND j = 0)) THEN cmAlign al(i), al(j)
             NEXT
         NEXT
     END IF
-    cmFormat 0 ' reserves the format modules
+    cmFormat
     cmVersionInfo
     cmPlace
-    bestPen = 2147483647
-    FOR m = 0 TO 7
-        cmApplyMask m
-        cmFormat m
-        p = cmPenalty
-        IF p < bestPen THEN bestPen = p: best = m
-        cmApplyMask m ' XOR again: undone
-    NEXT
+    best = mask: IF mask < 0 THEN best = cmBestMask&
     cmgMask = best
-    cmApplyMask best
-    cmFormat best
+    best = 2 ^ best
+    FOR i = 0 TO cmgSize * cmgSize - 1
+        IF cmgQ(i) AND best THEN cmgQ(i) = 1 ELSE cmgQ(i) = 0
+    NEXT
 END SUB
 
-' Sets a function module (x column, y row).
+' Sets a function module (x column, y row): dark is -1, 0 or a bit for each mask.
 SUB cmSet (x AS LONG, y AS LONG, dark AS LONG)
-    IF dark THEN cmgQ(y, x) = 1 ELSE cmgQ(y, x) = 0
-    cmgFn(y, x) = 1
+    cmgQ(y * cmgSize + x) = dark AND 255
+    cmgFn(y * cmgSize + x) = 1
 END SUB
 
 SUB cmFinder (cx AS LONG, cy AS LONG)
@@ -700,23 +608,36 @@ SUB cmAlign (cx AS LONG, cy AS LONG)
     NEXT
 END SUB
 
-SUB cmFormat (mask AS LONG)
-    DIM dat AS LONG, remv AS LONG, bits AS LONG, i AS LONG
-    dat = VAL(MID$("1032", cmgLevel + 1, 1)) * 8 + mask
+' The level and the mask, 15 bits in two places.
+SUB cmFormat
+    DIM bits(0 TO 7) AS LONG, m AS LONG, dat AS LONG, i AS LONG, v AS LONG
+    FOR m = 0 TO 7
+        dat = VAL(MID$("1032", cmgLevel + 1, 1)) * 8 + m
+        bits(m) = cmFormatBits&(dat) XOR &H5412
+    NEXT
+    FOR i = 0 TO 14
+        v = 0
+        FOR m = 7 TO 0 STEP -1: v = v * 2 + (bits(m) AND 1): bits(m) = bits(m) \ 2: NEXT
+        SELECT CASE i
+            CASE 0 TO 5: cmSet 8, i, v
+            CASE 6, 7: cmSet 8, i + 1, v
+            CASE 8: cmSet 7, 8, v
+            CASE ELSE: cmSet 14 - i, 8, v
+        END SELECT
+        IF i < 8 THEN cmSet cmgSize - 1 - i, 8, v ELSE cmSet 8, cmgSize - 15 + i, v
+    NEXT
+    cmSet 8, cmgSize - 8, -1
+END SUB
+
+' 5 bits with their 10 check bits (BCH).
+FUNCTION cmFormatBits& (dat AS LONG)
+    DIM remv AS LONG, i AS LONG
     remv = dat
     FOR i = 1 TO 10
         remv = (remv * 2) XOR ((remv \ 512) * &H537)
     NEXT
-    bits = ((dat * 1024) OR remv) XOR &H5412
-    FOR i = 0 TO 5: cmSet 8, i, cmBit(bits, i): NEXT
-    cmSet 8, 7, cmBit(bits, 6)
-    cmSet 8, 8, cmBit(bits, 7)
-    cmSet 7, 8, cmBit(bits, 8)
-    FOR i = 9 TO 14: cmSet 14 - i, 8, cmBit(bits, i): NEXT
-    FOR i = 0 TO 7: cmSet cmgSize - 1 - i, 8, cmBit(bits, i): NEXT
-    FOR i = 8 TO 14: cmSet 8, cmgSize - 15 + i, cmBit(bits, i): NEXT
-    cmSet 8, cmgSize - 8, -1
-END SUB
+    cmFormatBits& = (dat * 1024) OR remv
+END FUNCTION
 
 SUB cmVersionInfo
     DIM remv AS LONG, bits AS LONG, i AS LONG, a AS LONG, b AS LONG
@@ -737,20 +658,23 @@ FUNCTION cmBit% (value AS LONG, i AS LONG)
     IF (value \ 2 ^ i) AND 1 THEN cmBit% = -1 ELSE cmBit% = 0
 END FUNCTION
 
-' Puts the codewords in the zigzag order of the standard.
+' Puts the codewords in the zigzag order of the standard, each module with the 8 masks.
 SUB cmPlace
-    DIM i AS LONG, total AS LONG, rightCol AS LONG, vert AS LONG, j AS LONG, x AS LONG, y AS LONG, up AS LONG
+    DIM i AS LONG, total AS LONG, rightCol AS LONG, vert AS LONG, x AS LONG, y AS LONG, up AS LONG, p AS LONG, v AS LONG, light AS LONG
     total = (cmRawModules(cmgVersion) \ 8) * 8
     rightCol = cmgSize - 1
     DO WHILE rightCol >= 1
         IF rightCol = 6 THEN rightCol = 5
         up = ((rightCol + 1) AND 2) = 0
         FOR vert = 0 TO cmgSize - 1
-            FOR j = 0 TO 1
-                x = rightCol - j
-                IF up THEN y = cmgSize - 1 - vert ELSE y = vert
-                IF cmgFn(y, x) = 0 AND i < total THEN
-                    IF (cmgOut(i \ 8) \ 2 ^ (7 - (i AND 7))) AND 1 THEN cmgQ(y, x) = 1
+            IF up THEN y = cmgSize - 1 - vert ELSE y = vert
+            FOR x = rightCol TO rightCol - 1 STEP -1
+                p = y * cmgSize + x
+                IF cmgFn(p) = 0 THEN
+                    IF i MOD 8 = 0 THEN v = 0: IF i < total THEN v = cmgOut(i \ 8)
+                    v = v * 2
+                    light = cmgTurn((y MOD 12) * 12 + x MOD 12)
+                    IF v AND 256 THEN cmgQ(p) = 255 - light ELSE cmgQ(p) = light
                     i = i + 1
                 END IF
             NEXT
@@ -759,60 +683,130 @@ SUB cmPlace
     LOOP
 END SUB
 
-SUB cmApplyMask (m AS LONG)
-    DIM x AS LONG, y AS LONG, inv AS LONG
-    FOR y = 0 TO cmgSize - 1
-        FOR x = 0 TO cmgSize - 1
-            IF cmgFn(y, x) = 0 THEN
-                SELECT CASE m
-                    CASE 0: inv = (x + y) MOD 2 = 0
-                    CASE 1: inv = y MOD 2 = 0
-                    CASE 2: inv = x MOD 3 = 0
-                    CASE 3: inv = (x + y) MOD 3 = 0
-                    CASE 4: inv = (x \ 3 + y \ 2) MOD 2 = 0
-                    CASE 5: inv = (x * y) MOD 2 + (x * y) MOD 3 = 0
-                    CASE 6: inv = ((x * y) MOD 2 + (x * y) MOD 3) MOD 2 = 0
-                    CASE ELSE: inv = ((x + y) MOD 2 + (x * y) MOD 3) MOD 2 = 0
-                END SELECT
-                IF inv THEN cmgQ(y, x) = 1 - cmgQ(y, x)
-            END IF
-        NEXT
-    NEXT
-END SUB
+' -1 where mask m (0 to 7, as in a QR code) turns the module round.
+FUNCTION cmMaskAt% (m AS LONG, x AS LONG, y AS LONG)
+    SELECT CASE m
+        CASE 0: cmMaskAt% = (x + y) MOD 2 = 0
+        CASE 1: cmMaskAt% = y MOD 2 = 0
+        CASE 2: cmMaskAt% = x MOD 3 = 0
+        CASE 3: cmMaskAt% = (x + y) MOD 3 = 0
+        CASE 4: cmMaskAt% = (x \ 3 + y \ 2) MOD 2 = 0
+        CASE 5: cmMaskAt% = (x * y) MOD 2 + (x * y) MOD 3 = 0
+        CASE 6: cmMaskAt% = ((x * y) MOD 2 + (x * y) MOD 3) MOD 2 = 0
+        CASE ELSE: cmMaskAt% = ((x + y) MOD 2 + (x * y) MOD 3) MOD 2 = 0
+    END SELECT
+END FUNCTION
 
-' The penalty of the symbol as it is (rules N1 to N4 of the standard).
-FUNCTION cmPenalty&
-    DIM p AS LONG, x AS LONG, y AS LONG, n AS LONG, dark AS LONG, k AS LONG, total AS LONG
-    DIM side AS LONG, bit1 AS LONG, last AS LONG, run1 AS LONG, seen AS LONG
-    ' N1 (runs of 5 or more) and N3 (finder-like patterns) of every row and column
+' The mask with the lowest penalty (rules N1 to N4 of the standard). All eight are counted in
+' one go: every module is a byte with a bit for each mask, and points(b) are the points of
+' the masks whose bits are in b.
+FUNCTION cmBestMask&
+    DIM points(0 TO 255) AS LONG, darks(0 TO 255) AS LONG, q(0 TO 200) AS LONG, side AS LONG, x AS LONG, y AS LONG, p AS LONG, m AS LONG, v AS LONG
+    DIM a AS LONG, same AS LONG, s1 AS LONG, s2 AS LONG, s3 AS LONG, five AS LONG, before AS LONG, dark2 AS LONG, some2 AS LONG, dark1 AS LONG, some1 AS LONG
+    DIM total AS LONG, sum(0 TO 7) AS LONG, dark(0 TO 7) AS LONG, best AS LONG
+    FOR x = 0 TO 200: q(x) = 255: NEXT ' dark round the line, which is q(10) and what follows
     FOR side = 0 TO 1
         FOR y = 0 TO cmgSize - 1
-            last = -1: run1 = 0: seen = 0
-            FOR x = 0 TO cmgSize - 1
-                IF side THEN bit1 = cmgQ(x, y) ELSE bit1 = cmgQ(y, x): dark = dark + bit1
-                IF bit1 = last THEN
-                    run1 = run1 + 1
-                ELSE
-                    IF run1 >= 5 THEN p = p + run1 - 2
-                    run1 = 1: last = bit1
-                END IF
-                ' the last 11 modules: 1011101 with 0000 after or before it
-                seen = ((seen * 2) AND 2047) + bit1
-                IF x >= 10 THEN IF seen = 1488 OR seen = 93 THEN p = p + 40
+            IF side THEN p = y ELSE p = y * cmgSize
+            FOR x = 10 TO cmgSize + 9
+                q(x) = cmgQ(p)
+                IF side THEN p = p + cmgSize ELSE p = p + 1
             NEXT
-            IF run1 >= 5 THEN p = p + run1 - 2
-        NEXT
-    NEXT
-    FOR y = 0 TO cmgSize - 2
-        FOR x = 0 TO cmgSize - 2
-            n = cmgQ(y, x) + cmgQ(y, x + 1) + cmgQ(y + 1, x) + cmgQ(y + 1, x + 1)
-            IF n = 0 OR n = 4 THEN p = p + 3
+            same = 0: s1 = 0: s2 = 0: s3 = 0: before = 0: a = 0: dark1 = 0: some1 = 255
+            p = (y + 1) * cmgSize
+            FOR x = 10 TO cmgSize + 9
+                ' N1: a run of 5 gives 3 points, every module more 1
+                s3 = s2: s2 = s1: s1 = same
+                same = 255 - (a XOR q(x)): IF x = 10 THEN same = 0
+                a = q(x)
+                five = same AND s1 AND s2 AND s3
+                IF five THEN points(five) = points(five) + 1
+                v = five AND NOT before: IF v THEN points(v) = points(v) + 2
+                before = five
+                ' N3: 1011101 with 0000 before or after it
+                v = a AND q(x - 2) AND q(x - 3) AND q(x - 4)
+                IF v THEN
+                    v = v AND q(x - 6) AND NOT (q(x - 1) OR q(x - 5))
+                    IF v <> 0 AND x >= 16 THEN
+                        m = v AND NOT (q(x - 7) OR q(x - 8) OR q(x - 9) OR q(x - 10)): points(m) = points(m) + 40
+                        m = v AND NOT (q(x + 1) OR q(x + 2) OR q(x + 3) OR q(x + 4)): points(m) = points(m) + 40
+                    END IF
+                END IF
+                IF side = 0 THEN
+                    darks(a) = darks(a) + 1
+                    IF y < cmgSize - 1 THEN ' N2: 2 x 2 modules of one colour
+                        dark2 = a AND cmgQ(p): some2 = a OR cmgQ(p): p = p + 1
+                        v = (dark1 AND dark2) OR (255 - (some1 OR some2)): points(v) = points(v) + 3
+                        dark1 = dark2: some1 = some2
+                    END IF
+                END IF
+            NEXT
         NEXT
     NEXT
     total = cmgSize * cmgSize
-    k = INT(ABS(dark * 100 / total - 50) / 5)
-    cmPenalty& = p + k * 10
+    FOR v = 1 TO 255
+        IF points(v) > 0 OR darks(v) > 0 THEN
+            p = v
+            FOR m = 0 TO 7
+                IF p AND 1 THEN sum(m) = sum(m) + points(v): dark(m) = dark(m) + darks(v)
+                p = p \ 2
+            NEXT
+        END IF
+    NEXT
+    FOR m = 0 TO 7
+        sum(m) = sum(m) + INT(ABS(dark(m) * 100 / total - 50) / 5) * 10 ' N4
+        IF sum(m) < sum(best) THEN best = m
+    NEXT
+    cmBestMask& = best
 END FUNCTION
+
+' The level as a number: 0 L, 1 M, 2 Q, 3 H; -1 for another text.
+FUNCTION cmLevelOf& (level AS STRING)
+    SELECT CASE UCASE$(level)
+        CASE "L": cmLevelOf& = 0
+        CASE "M", "": cmLevelOf& = 1
+        CASE "Q": cmLevelOf& = 2
+        CASE "H": cmLevelOf& = 3
+        CASE ELSE: cmLevelOf& = -1
+    END SELECT
+END FUNCTION
+
+' The bits that say which characters the bytes are (ECI).
+FUNCTION cmEciBits$ (eci AS LONG)
+    IF eci < 128 THEN
+        cmEciBits$ = "0111" + cmBin$(eci, 8)
+    ELSEIF eci < 16384 THEN
+        cmEciBits$ = "011110" + cmBin$(eci, 14)
+    ELSE
+        cmEciBits$ = "0111110" + cmBin$(eci, 21)
+    END IF
+END FUNCTION
+
+' The symbol made last as rows of 1 and 0.
+FUNCTION cmSymbol$
+    DIM s AS STRING, r AS STRING, x AS LONG, y AS LONG
+    r = STRING$(cmgSize + 1, 10)
+    FOR y = 0 TO cmgSize - 1
+        FOR x = 0 TO cmgSize - 1
+            ASC(r, x + 1) = 48 + (cmgQ(y * cmgSize + x) AND 1)
+        NEXT
+        s = s + r
+    NEXT
+    cmSymbol$ = s
+END FUNCTION
+
+' The columns (and rows) of the centres of the alignment patterns; na is their number.
+SUB cmCenters (v AS LONG, al() AS LONG, na AS LONG)
+    DIM stp AS LONG, i AS LONG
+    na = 0
+    IF v < 2 THEN EXIT SUB
+    na = v \ 7 + 2
+    IF v = 32 THEN stp = 26 ELSE stp = ((v * 4 + na * 2 + 1) \ (na * 2 - 2)) * 2
+    al(0) = 6
+    FOR i = 1 TO na - 1
+        al(na - i) = v * 4 + 10 - (i - 1) * stp
+    NEXT
+END SUB
 
 '-------------------------------------------------------------------------------
 ' The module's own: barcodes
@@ -837,98 +831,255 @@ END FUNCTION
 
 ' The 7 modules of a digit: set L, G or R.
 FUNCTION cmEanDigit$ (digit AS STRING, set1 AS STRING)
-    DIM d AS LONG, l AS STRING, r AS STRING, i AS LONG
-    d = VAL(digit)
-    l = MID$("0001101001100100100110111101010001101100010101111011101101101110001011", d * 7 + 1, 7)
-    FOR i = 1 TO 7 ' R is L with 0 and 1 swapped, G is R backwards
-        IF MID$(l, i, 1) = "1" THEN r = r + "0" ELSE r = r + "1"
-    NEXT
-    SELECT CASE set1
-        CASE "L": cmEanDigit$ = l
-        CASE "R": cmEanDigit$ = r
-        CASE ELSE
-            l = ""
-            FOR i = 7 TO 1 STEP -1: l = l + MID$(r, i, 1): NEXT
-            cmEanDigit$ = l
+    DIM p AS LONG
+    p = VAL(digit) * 7 + 1
+    SELECT CASE set1 ' R is L with 0 and 1 swapped, G is R backwards
+        CASE "L": cmEanDigit$ = MID$("0001101001100100100110111101010001101100010101111011101101101110001011", p, 7)
+        CASE "R": cmEanDigit$ = MID$("1110010110011011011001000010101110010011101010000100010010010001110100", p, 7)
+        CASE ELSE: cmEanDigit$ = MID$("0100111011001100110110100001001110101110010000101001000100010010010111", p, 7)
     END SELECT
 END FUNCTION
 
 FUNCTION cmAllDigits% (s AS STRING)
-    DIM i AS LONG, c AS STRING
+    DIM i AS LONG, a AS LONG
     cmAllDigits% = 0
-    IF LEN(s) = 0 THEN EXIT FUNCTION
+    IF s = "" THEN EXIT FUNCTION
     FOR i = 1 TO LEN(s)
-        c = MID$(s, i, 1)
-        IF c < "0" OR c > "9" THEN EXIT FUNCTION
+        a = ASC(s, i)
+        IF a < 48 OR a > 57 THEN EXIT FUNCTION
     NEXT
     cmAllDigits% = -1
 END FUNCTION
 
+' The days of month m of year y.
+FUNCTION cmMonthDays& (y AS LONG, m AS LONG)
+    DIM n AS LONG
+    n = VAL(MID$("312831303130313130313031", m * 2 - 1, 2))
+    IF m = 2 AND ((y MOD 4 = 0 AND y MOD 100 <> 0) OR y MOD 400 = 0) THEN n = 29
+    cmMonthDays& = n
+END FUNCTION
+
+' The bars of a Code 128 code; with gs1 it starts with FNC1, and CHR$(29) is one too.
+FUNCTION cmCode128$ (text AS STRING, gs1 AS LONG)
+    DIM i AS LONG, n AS LONG, cur AS LONG, run1 AS LONG, k AS LONG, a AS LONG
+    DIM vals(0 TO 300) AS LONG, nv AS LONG, sum AS LONG, r AS STRING
+    cmInit
+    cmCode128$ = "": cmgError = ""
+    n = LEN(text)
+    IF n = 0 THEN cmgError = "there is no text": EXIT FUNCTION
+    FOR i = 1 TO n
+        a = ASC(text, i)
+        IF (a < 32 OR a > 126) AND NOT (gs1 AND a = 29) THEN cmgError = "Code 128 here takes the characters 32 to 126 only": EXIT FUNCTION
+    NEXT
+    i = 1: cur = 0 ' 0 none yet, 1 set B, 2 set C
+    IF gs1 THEN ' FNC1 comes first, in the set that the text goes on with
+        cur = 1: IF n = 2 OR cmAllDigits(LEFT$(text, 4)) THEN cur = 2
+        vals(0) = 103 + cur: vals(1) = 102: nv = 2
+    END IF
+    DO WHILE i <= n
+        IF ASC(text, i) = 29 THEN vals(nv) = 102: nv = nv + 1: i = i + 1: _CONTINUE
+        run1 = 0
+        DO WHILE i + run1 <= n
+            a = ASC(text, i + run1)
+            IF a < 48 OR a > 57 THEN EXIT DO
+            run1 = run1 + 1
+        LOOP
+        ' set C pays when the run is long enough: 4 at the start or end, 6 between
+        IF run1 >= 2 AND (cur = 2 OR (cur = 0 AND (run1 >= 4 OR run1 = n)) OR (run1 >= 4 AND i + run1 > n) OR run1 >= 6) THEN
+            IF run1 MOD 2 = 1 AND cur <> 2 THEN
+                ' an odd run: one digit in set B first
+                IF cur = 0 THEN vals(nv) = 104: nv = nv + 1: cur = 1
+                vals(nv) = ASC(text, i) - 32: nv = nv + 1: i = i + 1: run1 = run1 - 1
+            END IF
+            IF cur = 0 THEN vals(nv) = 105: nv = nv + 1
+            IF cur = 1 THEN vals(nv) = 99: nv = nv + 1
+            cur = 2
+            FOR k = 1 TO run1 \ 2
+                IF nv > 290 THEN EXIT FOR
+                vals(nv) = VAL(MID$(text, i, 2)): nv = nv + 1: i = i + 2
+            NEXT
+        ELSE
+            IF cur = 0 THEN vals(nv) = 104: nv = nv + 1
+            IF cur = 2 THEN vals(nv) = 100: nv = nv + 1
+            cur = 1
+            vals(nv) = ASC(text, i) - 32: nv = nv + 1: i = i + 1
+        END IF
+        IF nv > 290 THEN cmgError = "the text is too long": EXIT FUNCTION
+    LOOP
+    sum = vals(0)
+    FOR i = 1 TO nv - 1
+        sum = sum + vals(i) * i
+    NEXT
+    vals(nv) = sum MOD 103: nv = nv + 1
+    FOR i = 0 TO nv - 1
+        r = r + cmgC128(vals(i))
+    NEXT
+    cmCode128$ = r + cmgC128(106)
+END FUNCTION
+
+' bars with the add-on of 2 or 5 digits after a gap of 9 modules.
+FUNCTION cmWithAddOn$ (bars AS STRING, addon AS STRING)
+    DIM a AS STRING
+    cmWithAddOn$ = ""
+    IF addon = "" THEN cmWithAddOn$ = bars: EXIT FUNCTION
+    IF LEN(addon) = 2 THEN a = Ean2Bars$(addon) ELSE a = Ean5Bars$(addon)
+    IF a = "" THEN cmgError = "an add-on has 2 or 5 digits": EXIT FUNCTION
+    cmWithAddOn$ = bars + "000000000" + a
+END FUNCTION
+
+' The number sets of a 5-digit add-on, by its check digit.
+FUNCTION cmEan5Sets$ (check AS LONG)
+    cmEan5Sets$ = MID$("GGLLLGLGLLGLLGLGLLLGLGGLLLLGGLLLLGGLGLGLLGLLGLLGLG", check * 5 + 1, 5)
+END FUNCTION
+
 '-------------------------------------------------------------------------------
-' The module's own: files
+' The module's own: pictures and files
 '-------------------------------------------------------------------------------
 
 ' A size as it is used: a scale, module width or height below 1 counts as 1, a border below 0
-' as 0.
+' as 0, and no size is more than a million.
 FUNCTION cmLeast& (v AS LONG, least AS LONG)
-    IF v < least THEN cmLeast& = least ELSE cmLeast& = v
+    cmLeast& = v
+    IF v < least THEN cmLeast& = least
+    IF v > 1000000 THEN cmLeast& = 1000000
 END FUNCTION
 
+' A number as text; the small whole ones, of which a picture has thousands, are kept.
 FUNCTION cmN$ (n AS DOUBLE)
-    cmN$ = LTRIM$(STR$(n))
+    IF n >= 0 AND n < 1000 AND n = INT(n) THEN
+        IF cmgN(n) = "" THEN cmgN(n) = LTRIM$(STR$(n))
+        cmN$ = cmgN(n)
+    ELSE
+        cmN$ = LTRIM$(STR$(n))
+    END IF
 END FUNCTION
 
-FUNCTION cmSvgHead$ (w AS LONG, h AS LONG, vw AS DOUBLE, vh AS DOUBLE)
-    DIM q AS STRING
-    q = CHR$(34)
-    cmSvgHead$ = "<svg xmlns=" + q + "http://www.w3.org/2000/svg" + q + " width=" + q + cmN$(w) + q + " height=" + q + cmN$(h) + q + " viewBox=" + q + "0 0 " + cmN$(vw) + " " + cmN$(vh) + q + " shape-rendering=" + q + "crispEdges" + q + "><rect width=" + q + "100%" + q + " height=" + q + "100%" + q + " fill=" + q + "#fff" + q + "/>"
+' A code of cols x rows modules as lines of text; one row is bars, 16 half lines high.
+FUNCTION cmLines$ (code AS STRING, cols AS LONG, rows AS LONG, style AS STRING, bo AS LONG)
+    DIM x AS LONG, y AS LONG, r AS STRING, h AS LONG, st AS STRING, k AS LONG, light AS STRING, upper AS STRING, lower AS STRING
+    IF bo > 1000 THEN cmgError = "the border is too wide": EXIT FUNCTION
+    st = LCASE$(style)
+    light = STRING$(cols + bo * 2, 48)
+    h = rows: IF h = 1 THEN h = 16
+    FOR y = -bo TO h + bo - 1 STEP 2 + (st = "ascii")
+        upper = light: lower = light
+        IF y >= 0 AND y < h THEN MID$(upper, bo + 1, cols) = MID$(code, (y MOD rows) * (cols + 1) + 1, cols)
+        IF y + 1 >= 0 AND y + 1 < h THEN MID$(lower, bo + 1, cols) = MID$(code, ((y + 1) MOD rows) * (cols + 1) + 1, cols)
+        FOR x = 1 TO LEN(light)
+            IF st = "ascii" THEN
+                IF ASC(upper, x) = 49 THEN r = r + "##" ELSE r = r + "  "
+            ELSE
+                k = (ASC(upper, x) - 48) * 2 + ASC(lower, x) - 48
+                IF st <> "invert" THEN ' the light modules on a dark console, but none past the last row
+                    IF y + 1 < h + bo THEN k = 3 - k ELSE k = 2 - k
+                END IF
+                IF k = 0 THEN r = r + " " ELSE r = r + CHR$(&HE2) + CHR$(&H96) + CHR$(VAL(MID$("132128136", k * 3 - 2, 3)))
+            END IF
+        NEXT
+        r = r + CHR$(10)
+    NEXT
+    cmLines$ = r
 END FUNCTION
 
-' Writes text to file, replacing what was there.
-SUB cmWriteFile (file AS STRING, text AS STRING)
-    DIM f AS LONG, s AS STRING
-    IF _FILEEXISTS(file) THEN KILL file
-    f = FREEFILE
-    OPEN file FOR BINARY AS #f
-    s = text
-    PUT #f, , s
-    CLOSE #f
+' Draws the runs of 1 in a row of modules, each module w x h pixels.
+SUB cmDrawRow (bits AS STRING, x AS LONG, y AS LONG, w AS LONG, h AS LONG, ink AS _UNSIGNED LONG)
+    DIM a AS LONG, b AS LONG
+    a = INSTR(bits, "1")
+    DO WHILE a
+        b = INSTR(a, bits + "0", "0")
+        LINE (x + (a - 1) * w, y)-(x + (b - 1) * w - 1, y + h - 1), ink, BF
+        a = INSTR(b, bits, "1")
+    LOOP
 END SUB
 
-' A row of a PNG from its pixels (1 white, 0 black): filter none, 8 pixels in
-' a byte.
-FUNCTION cmPngRow$ (pixels AS STRING)
-    DIM r AS STRING, i AS LONG
-    r = CHR$(0)
-    FOR i = 1 TO LEN(pixels) STEP 8
-        r = r + CHR$(VAL("&B" + LEFT$(MID$(pixels, i, 8) + "0000000", 8)))
-    NEXT
-    cmPngRow$ = r
+' The start of an SVG picture on white, up to the outlines of its path.
+FUNCTION cmSvgHead$ (w AS DOUBLE, h AS DOUBLE, vw AS DOUBLE, vh AS DOUBLE)
+    DIM q AS STRING
+    q = CHR$(34)
+    cmSvgHead$ = "<svg xmlns=" + q + "http://www.w3.org/2000/svg" + q + " width=" + q + cmN$(w) + q + " height=" + q + cmN$(h) + q + " viewBox=" + q + "0 0 " + cmN$(vw) + " " + cmN$(vh) + q + " shape-rendering=" + q + "crispEdges" + q + "><rect width=" + q + "100%" + q + " height=" + q + "100%" + q + " fill=" + q + "#fff" + q + "/><path d=" + q
 END FUNCTION
 
-' A PNG of w x h black and white pixels; rows are made by cmPngRow.
+' The outlines of the runs of 1 in a row of modules, at height y and h high.
+FUNCTION cmSvgRow$ (bits AS STRING, bo AS LONG, y AS STRING, h AS STRING)
+    DIM a AS LONG, b AS LONG, n AS STRING, r AS STRING, s AS STRING
+    s = bits + "0"
+    a = INSTR(s, "1")
+    DO WHILE a
+        b = INSTR(a, s, "0")
+        n = cmN$(b - a)
+        r = r + "M" + cmN$(a - 1 + bo) + " " + y + "h" + n + "v" + h + "h-" + n + "z"
+        a = INSTR(b, s, "1")
+    LOOP
+    cmSvgRow$ = r
+END FUNCTION
+
+FUNCTION cmSvgEnd$
+    cmSvgEnd$ = CHR$(34) + " fill=" + CHR$(34) + "#000" + CHR$(34) + "/></svg>" + CHR$(10)
+END FUNCTION
+
+' Writes text to file, replacing what was there; CodeError when it cannot be written.
+SUB cmWriteFile (file AS STRING, text AS STRING)
+    DIM f AS LONG, s AS STRING, bad AS LONG
+    IF file = "" THEN cmgError = "the file has no name": EXIT SUB
+    f = FREEFILE
+    TRY
+        IF _FILEEXISTS(file) THEN KILL file
+        OPEN file FOR BINARY AS #f
+        s = text
+        PUT #f, , s
+        CLOSE #f
+    CATCH bad
+        cmgError = "cannot write the file " + file
+        CLOSE #f
+    END TRY
+END SUB
+
+' A row of modules as times rows of a PNG that is w pixels wide: filter none, 8 pixels in
+' a byte, 1 white. bo modules at the left stay light, a module is sc pixels wide.
+FUNCTION cmPngRows$ (bits AS STRING, w AS LONG, bo AS LONG, sc AS LONG, times AS LONG)
+    DIM r AS STRING, a AS LONG, b AS LONG, p AS LONG, q AS LONG, i AS LONG, j AS LONG, rows AS STRING
+    r = CHR$(0) + STRING$((w + 7) \ 8, 255)
+    IF w MOD 8 THEN ASC(r, LEN(r)) = 255 AND NOT (255 \ 2 ^ (w MOD 8))
+    a = INSTR(bits, "1")
+    DO WHILE a
+        b = INSTR(a, bits + "0", "0")
+        p = (a - 1 + bo) * sc: q = (b - 1 + bo) * sc - 1 ' the first and the last dark pixel
+        i = p \ 8 + 2: j = q \ 8 + 2
+        p = 255 \ 2 ^ (p MOD 8): q = 255 AND NOT (127 \ 2 ^ (q MOD 8)) ' their bytes: the dark bits
+        IF i = j THEN
+            ASC(r, i) = ASC(r, i) AND NOT (p AND q)
+        ELSE
+            ASC(r, i) = ASC(r, i) AND NOT p
+            IF j > i + 1 THEN MID$(r, i + 1, j - i - 1) = STRING$(j - i - 1, 0)
+            ASC(r, j) = ASC(r, j) AND NOT q
+        END IF
+        a = INSTR(b, bits, "1")
+    LOOP
+    FOR i = 1 TO times: rows = rows + r: NEXT
+    cmPngRows$ = rows
+END FUNCTION
+
+' The width in pixels of a PNG of n modules of sc pixels, h high (0: as high as wide); 0 and
+' CodeError when it would take more than 256 MB of memory.
+FUNCTION cmPngSize& (n AS LONG, sc AS LONG, h AS LONG)
+    DIM w AS DOUBLE, high AS DOUBLE
+    w = CDBL(n) * sc: high = h: IF h = 0 THEN high = w
+    IF w * high > 2147483648 THEN cmgError = "the picture would be too large" ELSE cmPngSize& = w
+END FUNCTION
+
+' A PNG of w x h black and white pixels; rows are made by cmPngRows.
 FUNCTION cmPng$ (w AS LONG, h AS LONG, rows AS STRING)
-    DIM s AS STRING
-    s = CHR$(137) + "PNG" + CHR$(13) + CHR$(10) + CHR$(26) + CHR$(10)
-    s = s + cmChunk$("IHDR", cmBe32$(w) + cmBe32$(h) + CHR$(1) + CHR$(0) + CHR$(0) + CHR$(0) + CHR$(0))
-    s = s + cmChunk$("IDAT", _DEFLATE$(rows))
-    cmPng$ = s + cmChunk$("IEND", "")
+    cmPng$ = cmPngHead$ + cmChunk$("IHDR", cmBe32$(w) + cmBe32$(h) + CHR$(1) + STRING$(4, 0)) + cmChunk$("IDAT", _DEFLATE$(rows)) + cmChunk$("IEND", "")
+END FUNCTION
+
+FUNCTION cmPngHead$
+    cmPngHead$ = CHR$(137) + "PNG" + CHR$(13) + CHR$(10) + CHR$(26) + CHR$(10)
 END FUNCTION
 
 FUNCTION cmChunk$ (kind AS STRING, content AS STRING)
-    cmChunk$ = cmBe32$(LEN(content)) + kind + content + cmBe32$(cmCrc32~&(kind + content))
+    cmChunk$ = cmBe32$(LEN(content)) + kind + content + cmBe32$(Hash_Crc32~&(kind + content))
 END FUNCTION
 
 FUNCTION cmBe32$ (v AS _UNSIGNED LONG)
-    cmBe32$ = CHR$((v \ 16777216) AND 255) + CHR$((v \ 65536) AND 255) + CHR$((v \ 256) AND 255) + CHR$(v AND 255)
-END FUNCTION
-
-FUNCTION cmCrc32~& (s AS STRING)
-    DIM c AS _UNSIGNED LONG, i AS LONG
-    cmInit
-    c = &HFFFFFFFF~&
-    FOR i = 1 TO LEN(s)
-        c = cmgCrc((c XOR ASC(s, i)) AND 255) XOR (c \ 256)
-    NEXT
-    cmCrc32~& = c XOR &HFFFFFFFF~&
+    cmBe32$ = CHR$(v \ 16777216) + CHR$((v \ 65536) AND 255) + CHR$((v \ 256) AND 255) + CHR$(v AND 255)
 END FUNCTION

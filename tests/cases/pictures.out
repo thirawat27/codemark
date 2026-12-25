@@ -1,0 +1,74 @@
+sizes: 132  132  87  292  78  75  40 
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="38" viewBox="0 0 80 38"><rect width="100%" height="100%" fill="#ffffff"/><path fill-rule="evenodd" shape-rendering="crispEdges" d="M20 0h2v20h-2zM24 0h4v20h-4zM32 0h6v20h-6zM40 0h2v20h-2zM44 0h2v20h-2zM50 0h2v20h-2zM56 0h4v20h-4z" fill="#000000"/><text x="40" text-anchor="middle" font-size="13" fill="#000000" y="34" font-family="Courier New,monospace">42</text></svg>
+%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 60 29
+%%HiResBoundingBox: 0 0 60 28.5
+%%LanguageLevel: 2
+%%EndComments
+save 10 dict begin
+/r {rectfill} bind def /k {setrgbcolor} bind def /m {moveto} bind def /l {lineto} bind def /c {curveto} bind def /z {closepath} bind def /f {eofill} bind def
+/t {/Courier findfont exch scalefont setfont gsave translate 1 -1 scale dup stringwidth pop -2 div 0 moveto show grestore} bind def
+0.75 -0.75 scale 0 -38 translate
+1 1 1 k
+0 0 80 38 r
+0 0 0 k
+20 0 2 20 r
+24 0 4 20 r
+32 0 6 20 r
+40 0 2 20 r
+44 0 2 20 r
+50 0 2 20 r
+56 0 4 20 r
+(42) 40 34 13 t
+end restore
+%%EOF
+svg 2806  746222 
+eps 2591  877296 
+bmp 13254  859294 
+png 711  923148 
+png ean 3015  854350 
+svg ean 2501  461206 
+png 300 dpi 732  42351 
+png dots 69882  0 
+svg dots 35102  396165 
+svg gradient 35315  752826 
+plain again:-1 
+drawn: codemark
+bars as strings:-1 -1  []
+█▀█▀███▀█▀▀█▀█▀▀▀▀█▀▀▀▀█▀█▀▀█▀▀▀█▀█▀█▀██▀▀▀█▀▀▀██▀█▀███▀██▀█▀▀▀██▀█▀█
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█ █ ███ █  █ █    █    █ █  █   █ █ █ ██   █   ██ █ ███ ██ █   ██ █ █
+█▄█▄███▄█▄▄█▄█▄▄▄▄█▄▄▄▄█▄█▄▄█▄▄▄█▄█▄█▄██▄▄▄█▄▄▄██▄█▄███▄██▄█▄▄▄██▄█▄█
+--- a sheet
+ 2 
+-1 -1  0  
+--- mistakes
+kind: [] the name of the picture ends in .png, .bmp, .svg or .eps
+no code: [] this is not a code: rows of 1 and 0 are
+nothing: [] this is not a code: rows of 1 and 0 are
+rows: [] this is not a code: rows of 1 and 0 are
+too large: [] the picture would be too large
+too high: [] the picture would be too large
+Thai in EPS: [] the text in an EPS file is ASCII only
+not UTF-8: [] the text under a code is not UTF-8
+file kind: [] the name of the picture ends in .png, .bmp, .svg or .eps
+no kind: [] the name of the picture ends in .png, .bmp, .svg or .eps
+shape: [] the modules are square, round or dots
+eyes: [] the finder patterns are square, round or circle
+direction: [] the direction is down, right, diagonal or radial
+logo: [] there is no file cm_none.png
+logo size: [] a logo is 5 to 40 percent of the code
+font: [] there is no file cm_none.ttf
+dpi: [] the dpi are 0 to 10000
+no columns: [] a sheet has 1 to 100 columns and rows
+paper: [] the paper is A4, A5, A6, Letter, Legal or a size as 100x150
+no room: [] the labels are less than 5 mm
+no sheet: [] there is no sheet: CodeSheet starts one
+sheet code: [] this is not a code: rows of 1 and 0 are
+empty sheet: [] there are no labels on the sheet
+width of nothing: 0  0  0 
